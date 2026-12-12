@@ -1,0 +1,290 @@
+M1 – PROJECT FOUNDATION AND PREMIUM GAME INTERFACE
+
+ROLE
+
+Act as a senior React developer, game architect, UI/UX designer and software testing engineer.
+
+You are building a new standalone cross-platform puzzle game currently named:
+
+COLOR SORTING GAME
+
+The permanent game name will be selected later.
+
+This is a new project. Do not import or modify any existing unrelated project.
+
+1. PROJECT ARCHITECTURE
+
+Establish a clean, scalable architecture using:
+
+- React
+- TypeScript
+- Vite
+- CSS
+- SVG graphics
+- Responsive design
+
+Prepare the application for:
+
+- Web browsers
+- Android packaging through Capacitor
+- Windows desktop packaging through Tauri
+
+Use reusable components and separate gameplay logic from presentation.
+
+Do not introduce unnecessary dependencies.
+
+2. VISUAL IDENTITY
+
+Create a premium casual puzzle game interface.
+
+Design direction:
+
+- Dark navy and deep purple backgrounds.
+- Elegant gradient effects.
+- Glassmorphism panels.
+- Colorful, glossy game elements.
+- Rounded buttons.
+- Premium typography.
+- Subtle shadows and highlights.
+- Smooth transitions.
+- Consistent spacing.
+
+The design must look polished on both mobile and desktop.
+
+Do not make the interface look like a generic admin dashboard.
+
+3. MAIN MENU
+
+Create a complete responsive main menu.
+
+Include:
+
+- Temporary game logo.
+- Working title: Color Sorting Game.
+- Play button.
+- Water Sort mode.
+- Ball Sort mode.
+- Level selection.
+- Daily challenge.
+- Rewards.
+- Achievements.
+- Player profile.
+- Settings.
+- Coin balance display.
+
+Navigation must work.
+
+For sections that belong to future milestones, create clearly identified placeholders rather than pretending their functionality is complete.
+
+4. MODE SELECTION
+
+Create two attractive game mode cards.
+
+WATER SORT
+
+Show transparent glass bottles containing colorful liquid layers.
+
+Description:
+Sort colored liquids into their matching bottles.
+
+BALL SORT
+
+Show transparent tubes containing glossy colorful balls.
+
+Description:
+Sort matching colored balls into their correct tubes.
+
+Both modes must have their own navigation and progression architecture.
+
+5. GAME SCREEN PREPARATION
+
+Create the visual layout for both game modes.
+
+Water Sort layout:
+
+- Level number.
+- Bottle area.
+- Move counter.
+- Undo button.
+- Restart button.
+- Hint button.
+- Extra bottle button.
+- Pause menu.
+
+Ball Sort layout:
+
+- Level number.
+- Tube area.
+- Move counter.
+- Undo button.
+- Restart button.
+- Hint button.
+- Extra tube button.
+- Pause menu.
+
+Prepare reusable components, but do not implement the complete game engines in M1.
+
+Do not use fake gameplay interactions.
+
+6. LEVEL SYSTEM FOUNDATION
+
+Prepare a scalable data structure that supports:
+
+- At least 500 Water Sort levels.
+- At least 500 Ball Sort levels.
+- Separate level progression.
+- Locked and unlocked levels.
+- Completion status.
+- Stars.
+- Difficulty categories.
+- Seeded level definitions.
+
+Do not generate all 1,000 levels yet.
+
+Do not introduce unsolvable random puzzles.
+
+Full level generation and validation belong to M4.
+
+7. PLAYER PROFILE FOUNDATION
+
+Prepare data structures for:
+
+- Player ID generated locally.
+- Player statistics.
+- Coin balance.
+- Current level in each mode.
+- Completed levels.
+- Settings.
+- Achievement progress.
+
+The profile must work without registration.
+
+8. SAVE SYSTEM FOUNDATION
+
+Prepare a versioned local save architecture.
+
+Requirements:
+
+- Safe data validation.
+- Storage error handling.
+- Save versioning.
+- Future migration support.
+- No unnecessary server dependency.
+
+Do not overwrite or silently discard existing user progress during future updates.
+
+9. MONETIZATION ARCHITECTURE
+
+The game will be free with optional rewarded advertisements in a future milestone.
+
+For M1:
+
+- Do not integrate an advertising SDK.
+- Do not show actual advertisements.
+- Do not implement real-money purchases.
+- Prepare an optional rewarded-ad service interface for future integration.
+- Keep gameplay fully usable without advertisements.
+
+Never make advertisements mandatory for normal gameplay.
+
+10. RESPONSIVE DESIGN
+
+Support:
+
+- Android phones.
+- Android tablets.
+- Windows laptops.
+- Desktop monitors.
+- Web browsers.
+
+Requirements:
+
+- Touch-friendly controls.
+- Mouse-friendly controls.
+- Responsive layouts.
+- Portrait and landscape support.
+- No horizontal overflow.
+- Readable typography.
+- Accessible interaction states.
+
+11. PROJECT STRUCTURE
+
+Establish a maintainable structure similar to:
+
+src/
+components/
+screens/
+game/
+water-sort/
+ball-sort/
+shared/
+systems/
+progression/
+rewards/
+storage/
+achievements/
+ads/
+hooks/
+styles/
+types/
+utils/
+assets/
+
+Keep components modular.
+
+Avoid putting the entire application into one large file.
+
+12. QUALITY ASSURANCE
+
+Before completing M1:
+
+- Run the TypeScript checks.
+- Run the production build.
+- Fix compilation errors.
+- Check imports and dependencies.
+- Verify all navigation.
+- Test responsive layouts.
+- Check for console errors.
+- Confirm both game modes can be opened.
+- Confirm placeholder features are clearly identified.
+- Check that the application loads successfully.
+
+Do not report tests as passing unless they have actually been executed.
+
+13. DEVELOPMENT RULES
+
+These rules are mandatory:
+
+1. Build only M1.
+2. Do not implement all future milestones prematurely.
+3. Do not create fake working features.
+4. Keep Water Sort and Ball Sort architecture independent.
+5. Share reusable UI components where appropriate.
+6. Keep the project maintainable.
+7. Do not add unnecessary backend services.
+8. Keep monetization disabled.
+9. Do not sacrifice mobile performance for visual effects.
+10. Document important architectural decisions.
+
+14. M1 COMPLETION REPORT
+
+When M1 is finished, provide:
+
+1. Project architecture.
+2. Files created.
+3. Files modified.
+4. Implemented features.
+5. Placeholder features.
+6. Dependencies installed.
+7. Build results.
+8. TypeScript results.
+9. Testing results.
+10. Known issues.
+11. Screenshots of the application.
+12. Recommended next milestone.
+
+STOP AFTER M1.
+
+Do not begin M2 until the user explicitly approves it.
+
+The goal is to establish a strong, attractive and reliable foundation for a premium two-mode puzzle game that can eventually support 1,000+ verified puzzles and multiple platforms.

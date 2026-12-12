@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --bg-navy: #080c1e;
+    --bg-indigo: #111536;
+    --bg-purple: #1d113d;
+    --surface-glass: rgba(20, 25, 58, 0.72);
+    --surface-glass-strong: rgba(26, 31, 70, 0.86);
+    --border-glass: rgba(255, 255, 255, 0.11);
+    --border-glass-highlight: rgba(255, 255, 255, 0.22);
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-navy);
+    color: #f1f5f9;
+    min-height: 100%;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Atmospheric deep navy + purple puzzle backdrop */
+.app-backdrop {
+  background:
+    radial-gradient(900px 540px at 15% -5%, rgba(99, 102, 241, 0.20), transparent 60%),
+    radial-gradient(760px 520px at 88% 12%, rgba(168, 85, 247, 0.18), transparent 62%),
+    radial-gradient(640px 460px at 50% 100%, rgba(14, 165, 233, 0.12), transparent 65%),
+    linear-gradient(165deg, #070b1c 0%, #0e1330 48%, #190f36 100%);
+}
+
+/* Tactile glassmorphism surface */
+.glass-panel {
+  background: linear-gradient(160deg, rgba(28, 34, 74, 0.78) 0%, rgba(15, 19, 46, 0.72) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 16px 40px -12px rgba(4, 6, 20, 0.65);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-panel-subtle {
+  background: rgba(18, 23, 54, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Glossy primary button highlight */
+.btn-glossy-primary {
+  background: linear-gradient(180deg, #6366f1 0%, #4f46e5 55%, #4338ca 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 24px -6px rgba(79, 70, 229, 0.55);
+}
+
+.btn-glossy-primary:hover {
+  background: linear-gradient(180deg, #7477f5 0%, #5b52eb 55%, #493dd4 100%);
+}
+
+.btn-glossy-cyan {
+  background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 60%, #0369a1 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 10px 24px -6px rgba(14, 165, 233, 0.45);
+}
+
+.btn-glossy-violet {
+  background: linear-gradient(180deg, #a855f7 0%, #9333ea 60%, #7e22ce 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 10px 24px -6px rgba(147, 51, 234, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

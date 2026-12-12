@@ -1,0 +1,6 @@
+{
+  "name": "Color Sorting Game",
+  "description": "A cross-platform dual-mode color sorting puzzle game featuring Water Sort and Ball Sort.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
