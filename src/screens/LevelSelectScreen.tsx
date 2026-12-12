@@ -6,8 +6,8 @@ import {
   getDifficultyForLevel,
   getLevelProgress,
   getModeSummaryStats,
+  getPlayableCountForMode,
   getTotalLevelsForMode,
-  getWaterPlayableCount,
   isLevelPlayable,
 } from '../progression/levelCatalog';
 import type { GameMode } from '../types/game';
@@ -50,7 +50,8 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   const totalPages = Math.ceil(totalLevels / LEVELS_PER_PAGE);
   const progression = profile.progression[selectedMode];
   const summary = getModeSummaryStats(progression);
-  const waterPlayableCount = getWaterPlayableCount();
+  const playableCount = getPlayableCountForMode(selectedMode);
+  const modeDisplayName = selectedMode === 'water' ? 'Water Sort' : 'Ball Sort';
 
   const pageStart = pageIndex * LEVELS_PER_PAGE + 1;
   const pageEnd = Math.min(totalLevels, pageStart + LEVELS_PER_PAGE - 1);
@@ -67,6 +68,8 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   const jumpToDifficultyStart = (startLevel: number) => {
     setPageIndex(Math.floor((startLevel - 1) / LEVELS_PER_PAGE));
   };
+
+  const playableRangeLabel = playableCount === 1 ? '1' : `1–${playableCount}`;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -146,9 +149,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 Levels <span className="font-mono-num">{pageStart}–{pageEnd}</span>
               </h2>
               <p className="text-xs text-slate-300/75 mt-0.5">
-                {selectedMode === 'water' && waterPlayableCount < totalLevels
-                  ? `Playable levels 1–${waterPlayableCount} ready now. Levels ${waterPlayableCount + 1}–${totalLevels} arrive in a later milestone.`
-                  : 'Full 1,000-puzzle procedural generation and solvability validation arrives in Milestone 4.'}
+                {playableCount < totalLevels
+                  ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now. Levels ${playableCount + 1}–${totalLevels} arrive in a later milestone.`
+                  : `All ${totalLevels} ${modeDisplayName} levels ready to play.`}
               </p>
             </div>
 
@@ -181,8 +184,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             {levelNumbers.map((num) => {
               const record = getLevelProgress(progression, num);
               const difficulty = getDifficultyForLevel(num);
-              const playable =
-                selectedMode === 'water' ? isLevelPlayable('water', num) : true;
+              const playable = isLevelPlayable(selectedMode, num);
               const canEnter = record.unlocked && playable;
 
               return (
@@ -197,9 +199,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                   }}
                   aria-label={
                     !playable
-                      ? `Water Sort Level ${num}, coming in a later milestone`
+                      ? `${modeDisplayName} Level ${num}, coming in a later milestone`
                       : record.unlocked
-                        ? `${selectedMode === 'water' ? 'Water Sort' : 'Ball Sort'} Level ${num}, ${formatDifficultyLabel(difficulty)}, unlocked`
+                        ? `${modeDisplayName} Level ${num}, ${formatDifficultyLabel(difficulty)}, unlocked`
                         : `Level ${num}, locked`
                   }
                   className={`min-h-[68px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${

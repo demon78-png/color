@@ -33,6 +33,7 @@ export default function App() {
     chooseMode,
     chooseLevel,
     completeWaterLevel,
+    completeBallLevel,
     resetLocalProgress,
     dismissStatusMessage,
   } = useGameSave();
@@ -153,6 +154,8 @@ export default function App() {
       {screen === 'ball_sort' && (
         <BallSortScreen
           profile={profile}
+          onCompleteLevel={completeBallLevel}
+          onAdvanceToLevel={(lvl) => chooseLevel('ball', lvl)}
           onOpenLevelSelect={() => handleOpenLevelSelect('ball')}
           onOpenSettings={() => navigateTo('settings')}
           onReturnMainMenu={() => setScreen('main_menu')}

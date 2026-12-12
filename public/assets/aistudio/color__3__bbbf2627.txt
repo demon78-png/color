@@ -1,0 +1,319 @@
+M3 — Complete Ball Sort Gameplay Engine and Integration
+
+You are continuing development of my EXISTING Color Sorting Game project.
+
+GitHub repository: "demon78-png/color"
+
+Current verified baseline: M2, commit "a4bbda60c9491e276b3da6bbda63f6c40e8f2605".
+
+Technology: React + TypeScript + Vite.
+
+Your task is to implement Milestone 3: complete, playable Ball Sort gameplay.
+
+IMPORTANT: Inspect the latest project files before editing. Do not assume the code matches an earlier version.
+
+1. NON-NEGOTIABLE PRESERVATION RULES
+
+- Do NOT rebuild the project from scratch.
+- Do NOT replace the existing React + TypeScript + Vite architecture.
+- Preserve all completed M1 and M2 functionality.
+- Preserve the existing Water Sort engine, screens, tests, progression and saves.
+- Preserve the existing shared UI components and design system.
+- Preserve the existing player profile and save format.
+- Preserve achievements, settings, navigation and mode selection.
+- Preserve colour-blind labels and reduced-motion support.
+- Do not remove existing functionality to simplify implementation.
+- Do not introduce a backend, API keys, accounts or cloud services.
+- Do not add advertising SDKs, monetization or real-money purchases.
+- Do not push changes to GitHub.
+- Do not begin M4.
+- Do not change Water Sort gameplay unless a shared-component compatibility fix is essential.
+
+Inspect the project and create a brief implementation plan before editing.
+
+2. M3 SCOPE
+
+Implement actual Ball Sort gameplay using the existing Ball Sort screen and project architecture.
+
+Create a separate, reusable Ball Sort game engine.
+
+Suggested location:
+
+"src/game/ball-sort/ballSortEngine.ts"
+
+Add engine tests:
+
+"src/game/ball-sort/ballSortEngine.test.ts"
+
+Follow the structure and quality of the existing Water Sort engine where appropriate, but do not copy Water Sort logic blindly.
+
+3. BALL SORT GAME RULES
+
+Implement standard Ball Sort rules:
+
+1. Each tube has a fixed capacity.
+2. Each ball has exactly one colour.
+3. A player selects a tube containing at least one ball.
+4. A player selects a different destination tube.
+5. Only the top ball moves in one move.
+6. A ball can move into an empty tube.
+7. A ball can move into a non-full tube only when its top ball has the same colour.
+8. A ball cannot move into a full tube.
+9. A ball cannot move into the same tube.
+10. Empty source tubes cannot be moved from.
+11. Invalid moves must not change the board or increase the move counter.
+12. A completed game must not accept further moves.
+
+Use a consistent tube representation and document whether index 0 represents the bottom or top. Keep the convention consistent throughout the engine and UI.
+
+4. INTERACTION AND SELECTION
+
+Implement:
+
+- Tap a non-empty tube to select it.
+- Show a clear selected-tube highlight.
+- Tap a compatible destination to move the top ball.
+- Tap an empty destination to move the top ball.
+- Tap the selected tube again to deselect it.
+- Tap a different incompatible non-empty tube to switch the selected source.
+- Invalid moves must not change the board.
+- Clear selection after a successful move.
+- Prevent interaction while paused or after victory.
+
+The selection-switch behaviour must be tested separately from move validation.
+
+5. BALL SORT ENGINE
+
+The engine must provide reusable functions for:
+
+- Creating the initial game state.
+- Validating a move.
+- Applying a valid move.
+- Selecting and deselecting tubes.
+- Switching selected source tubes.
+- Undoing the previous move.
+- Restarting the current level.
+- Checking victory.
+- Finding a valid suggested move.
+- Formatting invalid-move messages.
+
+Use immutable state updates.
+
+Maintain a history that allows undo to restore the exact previous board and move count.
+
+The engine must not depend on React components or browser APIs.
+
+6. VICTORY CONDITIONS
+
+A level is complete when:
+
+- Every non-empty tube contains only one colour.
+- Every completed colour tube contains exactly the required number of balls.
+- Empty tubes are allowed.
+- No mixed-colour or partially filled colour tube is treated as complete.
+
+Validate that the initial level contains the correct number of balls for every colour.
+
+Trigger the existing victory/progression flow only once per completed run.
+
+7. LEVEL AVAILABILITY AND M4 BOUNDARY
+
+Inspect:
+
+- "src/progression/levelCatalog.ts"
+- "src/progression/levelCatalog.test.ts"
+- "src/screens/LevelSelectScreen.tsx"
+- "src/systems/profileManager.ts"
+- "src/hooks/useGameSave.ts"
+- "src/App.tsx"
+
+Current baseline:
+
+- Ball Sort has a Level 1 preview configuration.
+- Ball Sort levels 2–500 currently have metadata, not playable puzzle configurations.
+- M4 is responsible for procedural level generation and solver validation.
+
+Required behaviour:
+
+1. Make the existing Ball Sort Level 1 configuration playable.
+2. Do not invent random layouts and claim they are verified puzzles.
+3. Do not enable levels 2–500 without actual playable configurations.
+4. Keep all 500 level entries visible in the catalogue.
+5. Clearly identify unavailable levels as coming in a later milestone.
+6. Ensure the level selector prevents entry into unavailable Ball Sort levels.
+7. Completing Level 1 must not open a blank Level 2 board.
+8. Safely resolve an unavailable saved Ball Sort current level to the nearest playable level.
+9. Preserve the player's completed-level records and existing save compatibility.
+10. Structure availability checks so M4 can enable generated levels without replacing the M3 engine.
+
+Do not change Water Sort's existing playable-level rules.
+
+8. BALL SORT SCREEN INTEGRATION
+
+Replace the placeholder behaviour in:
+
+"src/screens/BallSortScreen.tsx"
+
+Integrate the new engine into the existing screen.
+
+Preserve:
+
+- GameHudBar.
+- GameActionDock.
+- PauseMenuModal.
+- GlassPanel.
+- Existing navigation callbacks.
+- Existing visual style and responsive layout.
+
+The screen must display:
+
+- Current level.
+- Move counter.
+- Tube board.
+- Selected tube state.
+- Pause controls.
+- Undo.
+- Restart with confirmation.
+- Hint.
+- Victory modal.
+- Level progression feedback.
+
+Remove M3 placeholder notices once the corresponding functionality is implemented.
+
+Do not leave buttons that appear functional but only display placeholder messages.
+
+9. UNDO, RESTART AND HINT
+
+Undo:
+
+- Restore the previous board exactly.
+- Restore the previous move count.
+- Clear any active selection.
+- Do nothing if there is no move history.
+
+Restart:
+
+- Restore the original Level 1 board.
+- Reset moves to zero.
+- Clear selection and history.
+- Reset victory state.
+- Preserve the player's saved progression.
+
+Hint:
+
+- Suggest an actually valid move.
+- Never suggest an invalid move.
+- Highlight the source and destination tubes.
+- Do not change the board or move counter merely by showing a hint.
+- If no valid move is available, show a clear message.
+
+Do not add extra-tube purchases, ads or monetized boosts.
+
+10. UI, ANIMATIONS AND ACCESSIBILITY
+
+Keep the existing modern premium design.
+
+Implement:
+
+- Clear selection highlighting.
+- Smooth ball movement animations.
+- Responsive tube layouts for mobile, tablet and desktop.
+- Clear feedback for invalid moves.
+- Victory feedback.
+- Touch-friendly controls.
+- Colour-blind symbols or labels using the existing profile setting.
+- Reduced-motion support using the existing setting.
+
+Avoid unnecessary visual redesigns of M1 and M2 screens.
+
+11. TESTING REQUIREMENTS
+
+Create comprehensive Ball Sort engine tests.
+
+At minimum, test:
+
+- Initial board state.
+- Valid move into an empty tube.
+- Valid move onto a matching colour.
+- Invalid move onto a different colour.
+- Invalid move into a full tube.
+- Invalid move from an empty tube.
+- Invalid move to the same tube.
+- Only one ball moves per move.
+- Move counter increments only for valid moves.
+- Selection and deselection.
+- Switching selected source tubes.
+- Undo restores the exact previous board.
+- Restart restores the initial board.
+- Correct victory detection.
+- Incorrect mixed-colour victory rejection.
+- No moves after victory.
+- Hint returns a valid move.
+- Level 1 configuration has correct colour counts.
+- Unavailable levels cannot be entered.
+- Completing Level 1 does not open an empty Level 2.
+- Existing Water Sort tests remain passing.
+
+Do not weaken existing tests to make the new tests pass.
+
+12. SAVE AND PROGRESSION COMPATIBILITY
+
+Use the existing profile and save systems.
+
+- Preserve current save schema unless a strictly necessary, backward-compatible change is required.
+- Do not erase existing Water Sort progress.
+- Record Ball Sort completion through the existing progression architecture.
+- Prevent duplicate completion rewards.
+- Preserve saved profile settings and achievements.
+- Ensure unavailable Ball Sort levels are handled safely.
+
+13. VERIFICATION
+
+Run these commands:
+
+"npm test"
+
+"npm run lint"
+
+"npm run build"
+
+If browser testing is available, test the Ball Sort gameplay in Chromium.
+
+Verify:
+
+- Water Sort still works.
+- Ball Sort Level 1 is playable.
+- Undo, restart, hint and victory work.
+- Level 2 is visibly unavailable until M4.
+- Mobile layout works.
+- No console errors occur during normal gameplay.
+
+Do not claim a test passed unless it was actually executed successfully.
+
+If a command cannot run, report the exact reason.
+
+14. FINAL REPORT
+
+When M3 is complete, report:
+
+1. Files inspected.
+2. Files created.
+3. Files changed.
+4. Ball Sort rules implemented.
+5. Engine functions implemented.
+6. UI integration completed.
+7. Undo, restart and hint results.
+8. Victory and progression results.
+9. Level availability protections.
+10. Number of tests passed and failed.
+11. "npm run lint" result.
+12. "npm run build" result.
+13. Browser testing result, if performed.
+14. Confirmation that M1 and M2 remain intact.
+15. Any remaining issues.
+
+STOP after M3.
+
+Do not start M4, monetization, advertising, deployment or publishing.
+
+Do not push changes to GitHub. Wait for my approval.

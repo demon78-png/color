@@ -6,15 +6,18 @@ import {
   getDifficultyForLevel,
   getLevelProgress,
   getModeSummaryStats,
+  getPlayableCountForMode,
   getSeededLevelDefinition,
   getWaterPlayableCount,
   isLevelPlayable,
   recordLevelCompletion,
+  resolvePlayableBallLevel,
   resolvePlayableWaterLevel,
   TOTAL_BALL_LEVELS,
   TOTAL_WATER_LEVELS,
 } from './levelCatalog';
 import {
+  completeBallSortLevel,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
   selectModeLevel,
@@ -91,7 +94,7 @@ test('prevents entering unplayable Water Sort levels while preserving 500-level 
   assert.equal(resolvePlayableWaterLevel(5), 5);
 
   // Completing Level 10 unlocks Level 11 in progression but keeps currentLevel on playable Level 10
-  let profile = createDefaultPlayerProfile('2026-12-12T00:00:00.000Z');
+  const profile = createDefaultPlayerProfile('2026-12-12T00:00:00.000Z');
   profile.progression.water.highestUnlockedLevel = 10;
   profile.progression.water.currentLevel = 10;
 
@@ -105,8 +108,38 @@ test('prevents entering unplayable Water Sort levels while preserving 500-level 
   const attemptSelect11 = selectModeLevel(after10.profile, 'water', 11);
   assert.equal(attemptSelect11.progression.water.currentLevel, 10);
 
-  // Selecting playable Water Sort level 4 still succeeds, and Ball Sort remains unaffected
+  // Selecting playable Water Sort level 4 still succeeds cleanly
   const select4 = selectModeLevel(attemptSelect11, 'water', 4);
   assert.equal(select4.progression.water.currentLevel, 4);
-  assert.equal(isLevelPlayable('ball', 11), true);
+});
+
+test('19 & 20. enables Ball Sort Level 1 cleanly while keeping Levels 2-500 unplayable and safe from blank boards', () => {
+  assert.equal(getPlayableCountForMode('ball'), 1);
+  assert.equal(isLevelPlayable('ball', 1), true);
+  assert.equal(isLevelPlayable('ball', 2), false);
+  assert.equal(isLevelPlayable('ball', 11), false);
+  assert.equal(isLevelPlayable('ball', 500), false);
+
+  // Any saved or requested unplayable Ball Sort level resolves safely back to Level 1
+  assert.equal(resolvePlayableBallLevel(1), 1);
+  assert.equal(resolvePlayableBallLevel(2), 1);
+  assert.equal(resolvePlayableBallLevel(42), 1);
+
+  // Completing Ball Sort Level 1 unlocks Level 2 in progression but never advances currentLevel onto unplayable Level 2
+  const initialProfile = createDefaultPlayerProfile('2026-12-12T00:00:00.000Z');
+  const afterBall1 = completeBallSortLevel(
+    initialProfile,
+    1,
+    17,
+    18,
+    '2026-12-12T03:00:00.000Z',
+  );
+  assert.equal(afterBall1.profile.progression.ball.highestUnlockedLevel, 2);
+  assert.equal(afterBall1.profile.progression.ball.records[1].completed, true);
+  assert.equal(afterBall1.profile.progression.ball.records[2].unlocked, true);
+  assert.equal(afterBall1.profile.progression.ball.currentLevel, 1);
+
+  // Selecting unplayable Ball Sort Level 2 refuses entry and keeps currentLevel at 1
+  const attemptBall2 = selectModeLevel(afterBall1.profile, 'ball', 2);
+  assert.equal(attemptBall2.progression.ball.currentLevel, 1);
 });

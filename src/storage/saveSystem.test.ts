@@ -8,6 +8,7 @@ import {
   type StorageAdapter,
 } from './saveSystem';
 import {
+  completeBallSortLevel,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
   selectModeLevel,
@@ -172,9 +173,62 @@ test('14, 15 & 16. Water Sort completion updates progression/stats while keeping
 
   // Ball Sort mode & level selection navigation still operate independently
   const switchedToBall = setActiveGameMode(reloaded.profile, 'ball');
-  const selectedBallLevel = selectModeLevel(switchedToBall, 'ball', 4);
+  const selectedBallLevel = selectModeLevel(switchedToBall, 'ball', 1);
   assert.equal(selectedBallLevel.activeMode, 'ball');
-  assert.equal(selectedBallLevel.progression.ball.currentLevel, 4);
+  assert.equal(selectedBallLevel.progression.ball.currentLevel, 1);
   assert.equal(selectedBallLevel.progression.water.currentLevel, 2);
+});
+
+test('21. Ball Sort completion awards coins once, unlocks first_drop, persists, and keeps Water Sort intact', () => {
+  const baseProfile = createDefaultPlayerProfile('2026-12-12T00:00:00.000Z');
+  const afterWater = completeWaterSortLevel(
+    baseProfile,
+    1,
+    16,
+    18,
+    '2026-12-12T01:00:00.000Z',
+  ).profile;
+  const startingCoins = afterWater.coinBalance; // 275
+
+  // First clear of Ball Sort Level 1 in 17 moves (par 18 -> 3 stars, +25 coins)
+  const firstClear = completeBallSortLevel(
+    afterWater,
+    1,
+    17,
+    18,
+    '2026-12-12T02:00:00.000Z',
+  );
+  assert.equal(firstClear.starsEarned, 3);
+  assert.equal(firstClear.coinsAwarded, 25);
+  assert.equal(firstClear.profile.coinBalance, startingCoins + 25);
+  assert.equal(firstClear.profile.statistics.ballLevelsCompleted, 1);
+  assert.equal(firstClear.profile.statistics.waterLevelsCompleted, 1);
+  assert.equal(firstClear.profile.statistics.totalLevelsCompleted, 2);
+  assert.equal(firstClear.profile.achievements.first_drop.unlocked, true);
+  assert.equal(firstClear.profile.progression.ball.highestUnlockedLevel, 2);
+  assert.equal(firstClear.profile.progression.ball.currentLevel, 1);
+  assert.equal(firstClear.profile.progression.water.highestUnlockedLevel, 2);
+  assert.equal(firstClear.profile.progression.water.records[1].bestMoves, 16);
+
+  // Replaying Ball Sort Level 1 improves bestMoves but gives 0 duplicate coins
+  const replay = completeBallSortLevel(
+    firstClear.profile,
+    1,
+    15,
+    18,
+    '2026-12-12T03:00:00.000Z',
+  );
+  assert.equal(replay.coinsAwarded, 0);
+  assert.equal(replay.isNewBestMoves, true);
+  assert.equal(replay.profile.coinBalance, startingCoins + 25);
+  assert.equal(replay.profile.progression.ball.records[1].bestMoves, 15);
+
+  const storage = createMemoryStorage();
+  saveProfileToStorage(replay.profile, storage);
+  const reloaded = loadSavedProfile(storage);
+  assert.equal(reloaded.ok, true);
+  assert.equal(reloaded.profile.progression.ball.records[1].completed, true);
+  assert.equal(reloaded.profile.progression.ball.records[1].bestMoves, 15);
+  assert.equal(reloaded.profile.progression.water.records[1].bestMoves, 16);
 });
 

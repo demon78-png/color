@@ -129,55 +129,86 @@ export interface WaterSortCompletionOutcome {
   previousBestMoves: number | null;
 }
 
-export function completeWaterSortLevel(
+export type LevelCompletionOutcome = WaterSortCompletionOutcome;
+
+function completeModeLevel(
   profile: PlayerProfile,
+  mode: GameMode,
   levelNumber: number,
   movesUsed: number,
   parMoves: number,
   nowIso: string = new Date().toISOString(),
-): WaterSortCompletionOutcome {
+): LevelCompletionOutcome {
   const safeMoves = Math.max(1, Math.floor(movesUsed));
-  const prevRecord = getLevelProgress(profile.progression.water, levelNumber);
+  const prevRecord = getLevelProgress(profile.progression[mode], levelNumber);
   const starsEarned = calculateStarsForMoves(safeMoves, parMoves);
   const isFirstClear = !prevRecord.completed;
   const isNewBestMoves =
     prevRecord.bestMoves === null || safeMoves < prevRecord.bestMoves;
 
-  const nextWater = recordLevelCompletion(
-    profile.progression.water,
+  const nextModeProg = recordLevelCompletion(
+    profile.progression[mode],
     levelNumber,
     safeMoves,
     starsEarned,
     nowIso,
   );
 
-  const waterSummary = getModeSummaryStats(nextWater);
-  const ballSummary = getModeSummaryStats(profile.progression.ball);
+  const nextProgression = {
+    ...profile.progression,
+    [mode]: nextModeProg,
+  };
 
-  const threeStarWaterCount = Object.values(nextWater.records).filter(
+  const waterSummary = getModeSummaryStats(nextProgression.water);
+  const ballSummary = getModeSummaryStats(nextProgression.ball);
+
+  const threeStarCount = Object.values(nextModeProg.records).filter(
     (r) => r.completed && r.stars === 3,
   ).length;
 
   const nextAchievements = { ...profile.achievements };
-  if (nextAchievements.first_pour) {
-    const unlocked = waterSummary.completedCount >= nextAchievements.first_pour.target;
-    nextAchievements.first_pour = {
-      ...nextAchievements.first_pour,
-      progress: Math.min(waterSummary.completedCount, nextAchievements.first_pour.target),
-      unlocked: nextAchievements.first_pour.unlocked || unlocked,
-      unlockedAtIso:
-        nextAchievements.first_pour.unlockedAtIso ?? (unlocked ? nowIso : null),
-    };
-  }
-  if (nextAchievements.water_adept) {
-    const unlocked = threeStarWaterCount >= nextAchievements.water_adept.target;
-    nextAchievements.water_adept = {
-      ...nextAchievements.water_adept,
-      progress: Math.min(threeStarWaterCount, nextAchievements.water_adept.target),
-      unlocked: nextAchievements.water_adept.unlocked || unlocked,
-      unlockedAtIso:
-        nextAchievements.water_adept.unlockedAtIso ?? (unlocked ? nowIso : null),
-    };
+  if (mode === 'water') {
+    if (nextAchievements.first_pour) {
+      const unlocked = waterSummary.completedCount >= nextAchievements.first_pour.target;
+      nextAchievements.first_pour = {
+        ...nextAchievements.first_pour,
+        progress: Math.min(waterSummary.completedCount, nextAchievements.first_pour.target),
+        unlocked: nextAchievements.first_pour.unlocked || unlocked,
+        unlockedAtIso:
+          nextAchievements.first_pour.unlockedAtIso ?? (unlocked ? nowIso : null),
+      };
+    }
+    if (nextAchievements.water_adept) {
+      const unlocked = threeStarCount >= nextAchievements.water_adept.target;
+      nextAchievements.water_adept = {
+        ...nextAchievements.water_adept,
+        progress: Math.min(threeStarCount, nextAchievements.water_adept.target),
+        unlocked: nextAchievements.water_adept.unlocked || unlocked,
+        unlockedAtIso:
+          nextAchievements.water_adept.unlockedAtIso ?? (unlocked ? nowIso : null),
+      };
+    }
+  } else {
+    if (nextAchievements.first_drop) {
+      const unlocked = ballSummary.completedCount >= nextAchievements.first_drop.target;
+      nextAchievements.first_drop = {
+        ...nextAchievements.first_drop,
+        progress: Math.min(ballSummary.completedCount, nextAchievements.first_drop.target),
+        unlocked: nextAchievements.first_drop.unlocked || unlocked,
+        unlockedAtIso:
+          nextAchievements.first_drop.unlockedAtIso ?? (unlocked ? nowIso : null),
+      };
+    }
+    if (nextAchievements.ball_adept) {
+      const unlocked = threeStarCount >= nextAchievements.ball_adept.target;
+      nextAchievements.ball_adept = {
+        ...nextAchievements.ball_adept,
+        progress: Math.min(threeStarCount, nextAchievements.ball_adept.target),
+        unlocked: nextAchievements.ball_adept.unlocked || unlocked,
+        unlockedAtIso:
+          nextAchievements.ball_adept.unlockedAtIso ?? (unlocked ? nowIso : null),
+      };
+    }
   }
 
   const coinsAwarded = isFirstClear ? FIRST_CLEAR_COIN_REWARD : 0;
@@ -199,11 +230,28 @@ export function completeWaterSortLevel(
         totalLevelsCompleted: waterSummary.completedCount + ballSummary.completedCount,
         totalStarsEarned: waterSummary.totalStars + ballSummary.totalStars,
       },
-      progression: {
-        ...profile.progression,
-        water: nextWater,
-      },
+      progression: nextProgression,
       achievements: nextAchievements,
     },
   };
+}
+
+export function completeWaterSortLevel(
+  profile: PlayerProfile,
+  levelNumber: number,
+  movesUsed: number,
+  parMoves: number,
+  nowIso: string = new Date().toISOString(),
+): WaterSortCompletionOutcome {
+  return completeModeLevel(profile, 'water', levelNumber, movesUsed, parMoves, nowIso);
+}
+
+export function completeBallSortLevel(
+  profile: PlayerProfile,
+  levelNumber: number,
+  movesUsed: number,
+  parMoves: number,
+  nowIso: string = new Date().toISOString(),
+): LevelCompletionOutcome {
+  return completeModeLevel(profile, 'ball', levelNumber, movesUsed, parMoves, nowIso);
 }

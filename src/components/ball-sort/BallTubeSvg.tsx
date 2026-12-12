@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { Check } from 'lucide-react';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface BallTubeSvgProps {
@@ -7,6 +8,15 @@ interface BallTubeSvgProps {
   tubeIndex: number;
   showColorSymbols?: boolean;
   compact?: boolean;
+  interactive?: boolean;
+  disabled?: boolean;
+  isSelected?: boolean;
+  isCompleted?: boolean;
+  isMoveTarget?: boolean;
+  isInvalidTarget?: boolean;
+  isHinted?: boolean;
+  reducedMotion?: boolean;
+  onSelect?: (tubeIndex: number) => void;
 }
 
 /**
@@ -19,6 +29,15 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
   tubeIndex,
   showColorSymbols = false,
   compact = false,
+  interactive = false,
+  disabled = false,
+  isSelected = false,
+  isCompleted = false,
+  isMoveTarget = false,
+  isInvalidTarget = false,
+  isHinted = false,
+  reducedMotion = false,
+  onSelect,
 }) => {
   const uid = useId().replace(/:/g, '');
   const ballRadius = 15.2;
@@ -27,125 +46,214 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
   const stepY = ballDiameter + 2.2;
 
   const isEmpty = balls.length === 0;
+  const topColor = isEmpty ? null : balls[balls.length - 1];
+  const topLabel = topColor ? PUZZLE_PALETTE[topColor].label : 'empty';
+
+  const statusParts: string[] = [];
+  if (isSelected) statusParts.push('selected');
+  if (isCompleted) statusParts.push('completed');
+
   const tubeLabel = isEmpty
-    ? `Tube ${tubeIndex + 1}, empty`
-    : `Tube ${tubeIndex + 1} with ${balls.length} balls`;
+    ? `Tube ${tubeIndex + 1}, empty${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`
+    : `Tube ${tubeIndex + 1}, ${balls.length} of ${capacity} balls, top ${topLabel}${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`;
 
-  return (
-    <div
-      className={`flex flex-col items-center select-none ${
-        compact ? 'w-14 sm:w-16' : 'w-[70px] sm:w-[82px]'
-      }`}
-      aria-label={tubeLabel}
+  const motionClass = reducedMotion
+    ? ''
+    : 'transition-transform transition-shadow duration-200 ease-out';
+
+  const stateRingClass = isInvalidTarget
+    ? `ring-2 ring-rose-400/85 bg-rose-500/10 ${reducedMotion ? '' : 'animate-bottle-shake'}`
+    : isSelected
+      ? 'ring-2 ring-purple-300/90 bg-purple-400/12 shadow-[0_0_26px_rgba(192,132,252,0.42)]'
+      : isHinted
+        ? 'ring-2 ring-amber-300/85 bg-amber-400/10 shadow-[0_0_24px_rgba(251,191,36,0.38)]'
+        : isCompleted
+          ? 'ring-1 ring-emerald-300/55 bg-emerald-400/8 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+          : '';
+
+  const visibleBalls = balls.slice(0, capacity);
+
+  const svgElement = (
+    <svg
+      viewBox="0 0 88 190"
+      className="w-full h-auto overflow-visible drop-shadow-[0_12px_20px_rgba(3,7,24,0.55)]"
+      aria-hidden={interactive ? 'true' : undefined}
+      role={interactive ? undefined : 'img'}
+      aria-label={interactive ? undefined : tubeLabel}
     >
-      <svg
-        viewBox="0 0 88 190"
-        className="w-full h-auto overflow-visible drop-shadow-[0_12px_20px_rgba(3,7,24,0.55)]"
-        role="img"
-        aria-label={tubeLabel}
-      >
-        <defs>
-          <linearGradient id={`tube-wall-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
-            <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
-            <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
-          </linearGradient>
-        </defs>
+      <defs>
+        <linearGradient id={`tube-wall-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
+          <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
+          <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
+          <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+        </linearGradient>
+      </defs>
 
-        {/* Ground shadow */}
-        <ellipse cx="44" cy="182" rx="23" ry="4.5" fill="rgba(4, 6, 22, 0.55)" />
+      {/* Ground shadow */}
+      <ellipse cx="44" cy="182" rx="23" ry="4.5" fill="rgba(4, 6, 22, 0.55)" />
 
-        {/* Tube interior recess */}
-        <path
-          d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
-          fill="rgba(12, 18, 44, 0.52)"
-        />
+      {/* Tube interior recess */}
+      <path
+        d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
+        fill="rgba(12, 18, 44, 0.52)"
+      />
 
-        {/* Glossy stacked balls */}
-        {balls.slice(0, capacity).map((colorId, idx) => {
-          const swatch = PUZZLE_PALETTE[colorId];
-          const cy = bottomCenterY - idx * stepY;
-          const ballGradId = `ball-grad-${uid}-${idx}`;
+      {/* Glossy stacked balls (top ball lifts cleanly above the tube rim when selected) */}
+      {visibleBalls.map((colorId, idx) => {
+        const swatch = PUZZLE_PALETTE[colorId];
+        const isTopBall = idx === visibleBalls.length - 1;
+        const baseCy = bottomCenterY - idx * stepY;
+        const selectedCy = isSelected && isTopBall ? 8 : baseCy;
+        const ballGradId = `ball-grad-${uid}-${idx}`;
+        const dropClass =
+          isMoveTarget && isTopBall && !reducedMotion ? 'animate-ball-drop' : '';
 
-          return (
-            <g key={`${colorId}-${idx}`}>
-              <defs>
-                <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
-                  <stop offset="22%" stopColor={swatch.light} />
-                  <stop offset="62%" stopColor={swatch.base} />
-                  <stop offset="100%" stopColor={swatch.dark} />
-                </radialGradient>
-              </defs>
+        return (
+          <g key={`${colorId}-${idx}`} className={dropClass}>
+            <g
+              style={{
+                transform: `translateY(${selectedCy - baseCy}px)`,
+                transition: reducedMotion
+                  ? undefined
+                  : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            >
+            <defs>
+              <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                <stop offset="22%" stopColor={swatch.light} />
+                <stop offset="62%" stopColor={swatch.base} />
+                <stop offset="100%" stopColor={swatch.dark} />
+              </radialGradient>
+            </defs>
 
+            {isSelected && isTopBall && (
               <circle
                 cx="44"
-                cy={cy}
-                r={ballRadius}
-                fill={`url(#${ballGradId})`}
-                stroke="rgba(255,255,255,0.22)"
-                strokeWidth="0.8"
+                cy={baseCy}
+                r={ballRadius + 4.5}
+                fill={swatch.glow}
+                opacity="0.7"
               />
+            )}
 
-              {/* Glossy top-left reflection highlight */}
-              <ellipse
-                cx="38.2"
-                cy={cy - 6.2}
-                rx="4.6"
-                ry="2.8"
-                transform={`rotate(-28 38.2 ${cy - 6.2})`}
-                fill="rgba(255,255,255,0.68)"
-              />
+            <circle
+              cx="44"
+              cy={baseCy}
+              r={ballRadius}
+              fill={`url(#${ballGradId})`}
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="0.8"
+            />
 
-              {showColorSymbols && (
-                <text
-                  x="44"
-                  y={cy + 4.2}
-                  textAnchor="middle"
-                  fontSize="11.5"
-                  fontWeight="700"
-                  fill="#ffffff"
-                  stroke="rgba(8,12,30,0.65)"
-                  strokeWidth="2.4"
-                  paintOrder="stroke"
-                >
-                  {swatch.symbol}
-                </text>
-              )}
+            {/* Glossy top-left reflection highlight */}
+            <ellipse
+              cx="38.2"
+              cy={baseCy - 6.2}
+              rx="4.6"
+              ry="2.8"
+              transform={`rotate(-28 38.2 ${baseCy - 6.2})`}
+              fill="rgba(255,255,255,0.68)"
+            />
+
+            {showColorSymbols && (
+              <text
+                x="44"
+                y={baseCy + 4.2}
+                textAnchor="middle"
+                fontSize="11.5"
+                fontWeight="700"
+                fill="#ffffff"
+                stroke="rgba(8,12,30,0.65)"
+                strokeWidth="2.4"
+              paintOrder="stroke"
+            >
+              {swatch.symbol}
+            </text>
+            )}
             </g>
-          );
-        })}
+          </g>
+        );
+      })}
 
-        {/* Glass wall overlay */}
-        <path
-          d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
-          fill={`url(#tube-wall-${uid})`}
-          stroke="rgba(255,255,255,0.44)"
-          strokeWidth="2"
-        />
+      {/* Glass wall overlay */}
+      <path
+        d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
+        fill={`url(#tube-wall-${uid})`}
+        stroke={
+          isSelected
+            ? 'rgba(216,180,254,0.92)'
+            : isCompleted
+              ? 'rgba(110,231,183,0.82)'
+              : 'rgba(255,255,255,0.44)'
+        }
+        strokeWidth={isSelected || isCompleted ? '2.4' : '2'}
+      />
 
-        {/* Rolled top lip */}
-        <rect
-          x="18"
-          y="23"
-          width="52"
-          height="8.5"
-          rx="4.25"
-          fill="rgba(226, 232, 240, 0.16)"
-          stroke="rgba(255,255,255,0.52)"
-          strokeWidth="1.8"
-        />
+      {/* Rolled top lip */}
+      <rect
+        x="18"
+        y="23"
+        width="52"
+        height="8.5"
+        rx="4.25"
+        fill="rgba(226, 232, 240, 0.16)"
+        stroke={isSelected ? 'rgba(216,180,254,0.92)' : 'rgba(255,255,255,0.52)'}
+        strokeWidth="1.8"
+      />
 
-        {/* Glass reflection streak */}
-        <path
-          d="M28 40 V148 C28 156 32 162 37 165"
-          fill="none"
-          stroke="rgba(255,255,255,0.34)"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
+      {/* Glass reflection streak */}
+      <path
+        d="M28 40 V148 C28 156 32 162 37 165"
+        fill="none"
+        stroke="rgba(255,255,255,0.34)"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+
+  if (!interactive) {
+    return (
+      <div
+        className={`flex flex-col items-center select-none ${
+          compact ? 'w-14 sm:w-16' : 'w-[70px] sm:w-[82px]'
+        }`}
+        aria-label={tubeLabel}
+      >
+        {svgElement}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onSelect?.(tubeIndex)}
+      aria-label={tubeLabel}
+      aria-pressed={isSelected}
+      data-testid={`ball-tube-${tubeIndex}`}
+      data-selected={isSelected ? 'true' : 'false'}
+      data-completed={isCompleted ? 'true' : 'false'}
+      className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
+        compact ? 'w-16 sm:w-20' : 'w-[74px] sm:w-[90px]'
+      } ${motionClass} ${isSelected ? (reducedMotion ? '-translate-y-1' : '-translate-y-2') : ''} ${stateRingClass} ${
+        disabled
+          ? 'cursor-default'
+          : 'cursor-pointer hover:bg-white/[0.05] active:scale-[0.97]'
+      }`}
+    >
+      {isCompleted && (
+        <span
+          className="absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <Check className="w-3.5 h-3.5 stroke-[3]" />
+        </span>
+      )}
+      {svgElement}
+    </button>
   );
 };

@@ -86,6 +86,9 @@ export function getSeededLevelDefinition(
     }
   } else if (clampedLevel === 1) {
     previewContainers = BALL_LEVEL_1_PREVIEW.map((tube) => [...tube]);
+    containerCount = BALL_LEVEL_1_PREVIEW.length;
+    colorCount = Math.max(1, BALL_LEVEL_1_PREVIEW.filter((t) => t.length > 0).length);
+    hasPlayableConfiguration = true;
   }
 
   const parMoves = colorCount * 4 + (difficulty === 'beginner' ? 2 : 6);
@@ -106,33 +109,44 @@ export function getSeededLevelDefinition(
 }
 
 export function isLevelPlayable(mode: GameMode, levelNumber: number): boolean {
-  if (mode !== 'water') {
-    return true;
-  }
   return Boolean(getSeededLevelDefinition(mode, levelNumber).hasPlayableConfiguration);
 }
 
-export function resolvePlayableWaterLevel(requestedLevel: number): number {
-  const clamped = Math.max(1, Math.min(TOTAL_WATER_LEVELS, Math.floor(requestedLevel)));
-  if (isLevelPlayable('water', clamped)) {
+export function resolvePlayableLevel(mode: GameMode, requestedLevel: number): number {
+  const maxLevels = getTotalLevelsForMode(mode);
+  const clamped = Math.max(1, Math.min(maxLevels, Math.floor(requestedLevel)));
+  if (isLevelPlayable(mode, clamped)) {
     return clamped;
   }
   for (let lvl = clamped; lvl >= 1; lvl -= 1) {
-    if (isLevelPlayable('water', lvl)) {
+    if (isLevelPlayable(mode, lvl)) {
       return lvl;
     }
   }
   return 1;
 }
 
-export function getWaterPlayableCount(): number {
+export function resolvePlayableWaterLevel(requestedLevel: number): number {
+  return resolvePlayableLevel('water', requestedLevel);
+}
+
+export function resolvePlayableBallLevel(requestedLevel: number): number {
+  return resolvePlayableLevel('ball', requestedLevel);
+}
+
+export function getPlayableCountForMode(mode: GameMode): number {
+  const maxLevels = getTotalLevelsForMode(mode);
   let count = 0;
-  for (let lvl = 1; lvl <= TOTAL_WATER_LEVELS; lvl += 1) {
-    if (isLevelPlayable('water', lvl)) {
+  for (let lvl = 1; lvl <= maxLevels; lvl += 1) {
+    if (isLevelPlayable(mode, lvl)) {
       count += 1;
     }
   }
   return count;
+}
+
+export function getWaterPlayableCount(): number {
+  return getPlayableCountForMode('water');
 }
 
 export function createInitialModeProgression(mode: GameMode): ModeProgressionState {
@@ -219,10 +233,7 @@ export function recordLevelCompletion(
   }
 
   const candidateCurrent = Math.min(progression.totalConfiguredLevels, levelNumber + 1);
-  const nextCurrent =
-    progression.mode === 'water'
-      ? resolvePlayableWaterLevel(candidateCurrent)
-      : candidateCurrent;
+  const nextCurrent = resolvePlayableLevel(progression.mode, candidateCurrent);
 
   return {
     ...progression,

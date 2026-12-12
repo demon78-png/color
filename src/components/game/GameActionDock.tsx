@@ -8,6 +8,7 @@ interface GameActionDockProps {
   mode: GameMode;
   onActionSelect: (action: GameActionType) => void;
   disabledActions?: Partial<Record<GameActionType, boolean>>;
+  hiddenActions?: GameActionType[];
   undoCount?: number;
 }
 
@@ -15,11 +16,12 @@ export const GameActionDock: React.FC<GameActionDockProps> = ({
   mode,
   onActionSelect,
   disabledActions,
+  hiddenActions,
   undoCount,
 }) => {
   const extraLabel = mode === 'water' ? 'Extra Bottle' : 'Extra Tube';
 
-  const actions: Array<{
+  const allActions: Array<{
     id: GameActionType;
     label: string;
     icon: React.ReactNode;
@@ -30,9 +32,16 @@ export const GameActionDock: React.FC<GameActionDockProps> = ({
     { id: 'extra_container', label: extraLabel, icon: <PlusCircle className="w-5 h-5" /> },
   ];
 
+  const actions = hiddenActions?.length
+    ? allActions.filter((action) => !hiddenActions.includes(action.id))
+    : allActions;
+
+  const gridColsClass =
+    actions.length === 3 ? 'grid-cols-3' : actions.length === 2 ? 'grid-cols-2' : 'grid-cols-4';
+
   return (
     <div className="w-full max-w-xl mx-auto px-3 sm:px-4 pb-5 pt-2">
-      <div className="glass-panel rounded-3xl p-1.5 sm:p-2 grid grid-cols-4 gap-1.5 sm:gap-2">
+      <div className={`glass-panel rounded-3xl p-1.5 sm:p-2 grid ${gridColsClass} gap-1.5 sm:gap-2`}>
         {actions.map((action) => {
           const isDisabled = Boolean(disabledActions?.[action.id]);
           const badge =

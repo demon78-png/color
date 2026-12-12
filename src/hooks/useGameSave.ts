@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { loadSavedProfile, saveProfileToStorage } from '../storage/saveSystem';
 import {
+  completeBallSortLevel,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
   selectModeLevel,
   setActiveGameMode,
   updatePlayerDisplayName,
   updatePlayerSettings,
+  type LevelCompletionOutcome,
   type WaterSortCompletionOutcome,
 } from '../systems/profileManager';
 import type { GameMode } from '../types/game';
@@ -25,6 +27,11 @@ export interface GameSaveState {
     movesUsed: number,
     parMoves: number,
   ) => WaterSortCompletionOutcome;
+  completeBallLevel: (
+    levelNumber: number,
+    movesUsed: number,
+    parMoves: number,
+  ) => LevelCompletionOutcome;
   resetLocalProgress: () => void;
   dismissStatusMessage: () => void;
 }
@@ -99,6 +106,20 @@ export function useGameSave(): GameSaveState {
     [persistProfile, profile],
   );
 
+  const completeBallLevel = useCallback(
+    (levelNumber: number, movesUsed: number, parMoves: number) => {
+      const outcome = completeBallSortLevel(
+        profile,
+        levelNumber,
+        movesUsed,
+        parMoves,
+      );
+      persistProfile(outcome.profile);
+      return outcome;
+    },
+    [persistProfile, profile],
+  );
+
   const resetLocalProgress = useCallback(() => {
     const fresh = createDefaultPlayerProfile();
     persistProfile(fresh);
@@ -118,6 +139,7 @@ export function useGameSave(): GameSaveState {
     chooseMode,
     chooseLevel,
     completeWaterLevel,
+    completeBallLevel,
     resetLocalProgress,
     dismissStatusMessage,
   };
