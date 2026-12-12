@@ -105,6 +105,36 @@ export function getSeededLevelDefinition(
   };
 }
 
+export function isLevelPlayable(mode: GameMode, levelNumber: number): boolean {
+  if (mode !== 'water') {
+    return true;
+  }
+  return Boolean(getSeededLevelDefinition(mode, levelNumber).hasPlayableConfiguration);
+}
+
+export function resolvePlayableWaterLevel(requestedLevel: number): number {
+  const clamped = Math.max(1, Math.min(TOTAL_WATER_LEVELS, Math.floor(requestedLevel)));
+  if (isLevelPlayable('water', clamped)) {
+    return clamped;
+  }
+  for (let lvl = clamped; lvl >= 1; lvl -= 1) {
+    if (isLevelPlayable('water', lvl)) {
+      return lvl;
+    }
+  }
+  return 1;
+}
+
+export function getWaterPlayableCount(): number {
+  let count = 0;
+  for (let lvl = 1; lvl <= TOTAL_WATER_LEVELS; lvl += 1) {
+    if (isLevelPlayable('water', lvl)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function createInitialModeProgression(mode: GameMode): ModeProgressionState {
   const totalConfiguredLevels = getTotalLevelsForMode(mode);
   return {
@@ -188,9 +218,15 @@ export function recordLevelCompletion(
     };
   }
 
+  const candidateCurrent = Math.min(progression.totalConfiguredLevels, levelNumber + 1);
+  const nextCurrent =
+    progression.mode === 'water'
+      ? resolvePlayableWaterLevel(candidateCurrent)
+      : candidateCurrent;
+
   return {
     ...progression,
-    currentLevel: Math.min(progression.totalConfiguredLevels, levelNumber + 1),
+    currentLevel: nextCurrent,
     highestUnlockedLevel: nextHighest,
     records: nextRecords,
   };

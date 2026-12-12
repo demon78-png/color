@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useGameSave } from './hooks/useGameSave';
+import { isLevelPlayable } from './progression/levelCatalog';
 import { AchievementsScreen } from './screens/AchievementsScreen';
 import { BallSortScreen } from './screens/BallSortScreen';
 import { DailyChallengeScreen } from './screens/DailyChallengeScreen';
@@ -83,6 +84,9 @@ export default function App() {
 
   const handleSelectLevel = useCallback(
     (mode: GameMode, levelNumber: number) => {
+      if (!isLevelPlayable(mode, levelNumber)) {
+        return;
+      }
       chooseLevel(mode, levelNumber);
       setIsPaused(false);
       setScreen(mode === 'water' ? 'water_sort' : 'ball_sort');

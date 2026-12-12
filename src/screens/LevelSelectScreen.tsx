@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Lock, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Lock, Star } from 'lucide-react';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import {
@@ -7,6 +7,8 @@ import {
   getLevelProgress,
   getModeSummaryStats,
   getTotalLevelsForMode,
+  getWaterPlayableCount,
+  isLevelPlayable,
 } from '../progression/levelCatalog';
 import type { GameMode } from '../types/game';
 import type { DifficultyCategory } from '../types/level';
@@ -48,6 +50,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   const totalPages = Math.ceil(totalLevels / LEVELS_PER_PAGE);
   const progression = profile.progression[selectedMode];
   const summary = getModeSummaryStats(progression);
+  const waterPlayableCount = getWaterPlayableCount();
 
   const pageStart = pageIndex * LEVELS_PER_PAGE + 1;
   const pageEnd = Math.min(totalLevels, pageStart + LEVELS_PER_PAGE - 1);
@@ -143,7 +146,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 Levels <span className="font-mono-num">{pageStart}–{pageEnd}</span>
               </h2>
               <p className="text-xs text-slate-300/75 mt-0.5">
-                Full 1,000-puzzle procedural generation and solvability validation arrives in Milestone 4.
+                {selectedMode === 'water' && waterPlayableCount < totalLevels
+                  ? `Playable levels 1–${waterPlayableCount} ready now. Levels ${waterPlayableCount + 1}–${totalLevels} arrive in a later milestone.`
+                  : 'Full 1,000-puzzle procedural generation and solvability validation arrives in Milestone 4.'}
               </p>
             </div>
 
@@ -176,29 +181,40 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             {levelNumbers.map((num) => {
               const record = getLevelProgress(progression, num);
               const difficulty = getDifficultyForLevel(num);
+              const playable =
+                selectedMode === 'water' ? isLevelPlayable('water', num) : true;
+              const canEnter = record.unlocked && playable;
 
               return (
                 <button
                   key={num}
                   type="button"
-                  disabled={!record.unlocked}
-                  onClick={() => onSelectLevel(selectedMode, num)}
+                  disabled={!canEnter}
+                  onClick={() => {
+                    if (canEnter) {
+                      onSelectLevel(selectedMode, num);
+                    }
+                  }}
                   aria-label={
-                    record.unlocked
-                      ? `${selectedMode === 'water' ? 'Water Sort' : 'Ball Sort'} Level ${num}, ${formatDifficultyLabel(difficulty)}, unlocked`
-                      : `Level ${num}, locked`
+                    !playable
+                      ? `Water Sort Level ${num}, coming in a later milestone`
+                      : record.unlocked
+                        ? `${selectedMode === 'water' ? 'Water Sort' : 'Ball Sort'} Level ${num}, ${formatDifficultyLabel(difficulty)}, unlocked`
+                        : `Level ${num}, locked`
                   }
                   className={`min-h-[68px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                    record.unlocked
+                    canEnter
                       ? 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/40 text-white active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                      : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
+                      : !playable
+                        ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
+                        : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
                   }`}
                 >
                   <span className="font-mono-num text-sm sm:text-base font-bold">
                     {num}
                   </span>
 
-                  {record.unlocked ? (
+                  {canEnter ? (
                     <div className="flex items-center gap-0.5" aria-hidden="true">
                       {[1, 2, 3].map((s) => (
                         <Star
@@ -211,6 +227,11 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                         />
                       ))}
                     </div>
+                  ) : !playable ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300/75">
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                      <span>Soon</span>
+                    </span>
                   ) : (
                     <Lock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                   )}

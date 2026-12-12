@@ -60,6 +60,7 @@ export type TapBottleOutcome =
   | 'ignored_completed'
   | 'selected'
   | 'deselected'
+  | 'switched_selection'
   | 'poured'
   | 'invalid_pour';
 
@@ -364,11 +365,22 @@ export function tapBottle(
     };
   }
 
+  // Rule 4: Tapping an incompatible non-empty bottle selects it as the new source
+  // without changing bottle contents or increasing the move counter.
+  if (state.bottles[bottleIndex].length > 0) {
+    return {
+      state: {
+        ...state,
+        selectedBottleIndex: bottleIndex,
+      },
+      outcome: 'switched_selection',
+      move: null,
+      reason: moveResult.reason,
+    };
+  }
+
   return {
-    state: {
-      ...state,
-      selectedBottleIndex: null,
-    },
+    state,
     outcome: 'invalid_pour',
     move: null,
     reason: moveResult.reason,

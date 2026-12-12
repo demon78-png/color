@@ -3,6 +3,7 @@ import {
   createInitialModeProgression,
   getLevelProgress,
   getModeSummaryStats,
+  isLevelPlayable,
   recordLevelCompletion,
 } from '../progression/levelCatalog';
 import type { GameMode } from '../types/game';
@@ -94,6 +95,9 @@ export function selectModeLevel(
 ): PlayerProfile {
   const modeState = profile.progression[mode];
   const clamped = Math.max(1, Math.min(modeState.highestUnlockedLevel, Math.floor(levelNumber)));
+  if (!isLevelPlayable(mode, clamped)) {
+    return profile;
+  }
   return {
     ...profile,
     lastActiveIso: nowIso,

@@ -341,20 +341,147 @@ test('13. tap interactions track move counter accurately across select, deselect
   assert.equal(desel.state.selectedBottleIndex, null);
   assert.equal(desel.state.moves, 0);
 
-  // Select bottle 0, tap incompatible bottle 1
+  // Select bottle 0, tap incompatible non-empty bottle 1 -> switches selection cleanly
   state = tapBottle(desel.state, 0).state;
-  const badPour = tapBottle(state, 1);
-  assert.equal(badPour.outcome, 'invalid_pour');
-  assert.equal(badPour.state.moves, 0);
-  assert.deepEqual(badPour.state.bottles, state.bottles);
+  const switched = tapBottle(state, 1);
+  assert.equal(switched.outcome, 'switched_selection');
+  assert.equal(switched.reason, 'color_mismatch');
+  assert.equal(switched.state.selectedBottleIndex, 1);
+  assert.equal(switched.state.moves, 0);
+  assert.deepEqual(switched.state.bottles, state.bottles);
 
-  // Select bottle 0, tap empty bottle 2
-  state = tapBottle(badPour.state, 0).state;
-  const goodPour = tapBottle(state, 2);
+  // Pour from newly selected bottle 1 into empty bottle 2
+  const goodPour = tapBottle(switched.state, 2);
   assert.equal(goodPour.outcome, 'poured');
   assert.equal(goodPour.state.moves, 1);
   assert.equal(goodPour.state.selectedBottleIndex, null);
-  assert.deepEqual(goodPour.state.bottles, [['crimson'], ['crimson', 'amber'], ['azure']]);
+  assert.deepEqual(goodPour.state.bottles, [
+    ['crimson', 'azure'],
+    ['crimson'],
+    ['amber'],
+  ]);
+});
+
+test('13b. switching selection across incompatible and full bottles never mutates state or moves and allows valid pours afterward', () => {
+  const initial = createInitialWaterSortState({
+    levelNumber: 1,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'azure'],
+      ['emerald', 'amber'],
+      ['teal', 'teal', 'teal', 'azure'],
+      ['violet', 'amber'],
+      [],
+    ],
+  });
+
+  // Strict applyMove still rejects incompatible and full pours
+  assert.equal(applyMove(initial, 0, 1).valid, false);
+  assert.equal(applyMove(initial, 0, 2).valid, false);
+
+  // Select bottle 0 (top azure)
+  const s1 = tapBottle(initial, 0);
+  assert.equal(s1.outcome, 'selected');
+  assert.equal(s1.state.selectedBottleIndex, 0);
+
+  // Tap incompatible bottle 1 (top amber) -> switches selection to 1
+  const s2 = tapBottle(s1.state, 1);
+  assert.equal(s2.outcome, 'switched_selection');
+  assert.equal(s2.reason, 'color_mismatch');
+  assert.equal(s2.state.selectedBottleIndex, 1);
+  assert.equal(s2.state.moves, 0);
+  assert.deepEqual(s2.state.bottles, initial.bottles);
+
+  // Pour from switched source bottle 1 (amber) into matching bottle 3 (amber)
+  const pourAfterSwitch = tapBottle(s2.state, 3);
+  assert.equal(pourAfterSwitch.outcome, 'poured');
+  assert.equal(pourAfterSwitch.state.moves, 1);
+  assert.deepEqual(pourAfterSwitch.state.bottles[1], ['emerald']);
+  assert.deepEqual(pourAfterSwitch.state.bottles[3], ['violet', 'amber', 'amber']);
+
+  // Select bottle 0 (top azure) then tap full matching bottle 2 -> switches selection to 2 without pouring
+  const s3 = tapBottle(pourAfterSwitch.state, 0);
+  const fullTap = tapBottle(s3.state, 2);
+  assert.equal(fullTap.outcome, 'switched_selection');
+  assert.equal(fullTap.reason, 'destination_full');
+  assert.equal(fullTap.state.selectedBottleIndex, 2);
+  assert.equal(fullTap.state.moves, 1);
+  assert.deepEqual(fullTap.state.bottles, pourAfterSwitch.state.bottles);
+
+  // Tapping an empty bottle with no selection fails cleanly; tapping empty bottle while selected pours
+  const cleared = tapBottle(fullTap.state, 2); // deselect
+  assert.equal(cleared.outcome, 'deselected');
+  const emptyNoSel = tapBottle(cleared.state, 4);
+  assert.equal(emptyNoSel.outcome, 'invalid_pour');
+  assert.equal(emptyNoSel.reason, 'empty_source');
+  assert.equal(emptyNoSel.state.selectedBottleIndex, null);
+
+  const reselected = tapBottle(emptyNoSel.state, 2);
+  const emptyPour = tapBottle(reselected.state, 4);
+  assert.equal(emptyPour.outcome, 'poured');
+  assert.equal(emptyPour.state.moves, 2);
+  assert.deepEqual(emptyPour.state.bottles[4], ['azure']);
+});
+
+test('13c. multi-move undo, restart, and post-victory interaction lock behave cleanly', () => {
+  let state = createInitialWaterSortState({
+    levelNumber: 2,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'crimson', 'azure'],
+      ['azure', 'azure', 'azure'],
+      ['crimson', 'crimson'],
+      [],
+    ],
+  });
+
+  // Perform 3 moves: 0->1 (azure), 2->0 (crimson x2), 0->3 (crimson? wait 0 has 4 crimson -> complete!)
+  state = tapBottle(state, 0).state;
+  state = tapBottle(state, 1).state; // 1: azure x4 (complete), 0: [crimson, crimson], moves=1
+  assert.equal(state.moves, 1);
+  assert.equal(state.isCompleted, false);
+
+  state = tapBottle(state, 2).state;
+  state = tapBottle(state, 0).state; // 0: crimson x4 (complete), 2: [], moves=2 -> VICTORY!
+  assert.equal(state.moves, 2);
+  assert.equal(state.isCompleted, true);
+
+  // Post-victory taps, pours, and undo are blocked
+  assert.equal(tapBottle(state, 0).outcome, 'ignored_completed');
+  assert.equal(tapBottle(state, 3).outcome, 'ignored_completed');
+  assert.equal(undoMove(state).undone, false);
+
+  // Restart resets solved state cleanly back to initial unsolved layout
+  const restarted = restartLevel(state);
+  assert.equal(restarted.isCompleted, false);
+  assert.equal(restarted.moves, 0);
+  assert.equal(restarted.history.length, 0);
+
+  // Make 3 valid non-winning moves and undo all 3 consecutively
+  const chainStart = createInitialWaterSortState({
+    levelNumber: 2,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'crimson', 'azure'],
+      ['amber', 'azure', 'azure'],
+      ['crimson', 'crimson'],
+      [],
+    ],
+  });
+
+  let chain = applyMove(chainStart, 0, 3).state; // move 1: 3:[azure]
+  chain = applyMove(chain, 1, 3).state; // move 2: 3:[azure, azure, azure]
+  chain = applyMove(chain, 2, 0).state; // move 3: 0:[crimson x4], still not won
+  assert.equal(chain.moves, 3);
+  assert.equal(chain.isCompleted, false);
+
+  const back2 = undoMove(chain).state;
+  assert.equal(back2.moves, 2);
+  const back1 = undoMove(back2).state;
+  assert.equal(back1.moves, 1);
+  const back0 = undoMove(back1).state;
+  assert.equal(back0.moves, 0);
+  assert.deepEqual(back0.bottles, chainStart.bottles);
 });
 
 test('curated Water Sort Levels 1–10 all satisfy capacity/color invariants and are 100% solvable', () => {

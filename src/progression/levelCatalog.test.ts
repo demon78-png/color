@@ -7,10 +7,18 @@ import {
   getLevelProgress,
   getModeSummaryStats,
   getSeededLevelDefinition,
+  getWaterPlayableCount,
+  isLevelPlayable,
   recordLevelCompletion,
+  resolvePlayableWaterLevel,
   TOTAL_BALL_LEVELS,
   TOTAL_WATER_LEVELS,
 } from './levelCatalog';
+import {
+  completeWaterSortLevel,
+  createDefaultPlayerProfile,
+  selectModeLevel,
+} from '../systems/profileManager';
 
 test('supports at least 500 levels in both Water Sort and Ball Sort independently', () => {
   assert.ok(TOTAL_WATER_LEVELS >= 500);
@@ -67,4 +75,38 @@ test('completing a level unlocks the next level and preserves best stars/moves',
   assert.equal(summary.completedCount, 1);
   assert.equal(summary.totalStars, 3);
   assert.equal(summary.maxStars, TOTAL_WATER_LEVELS * 3);
+});
+
+test('prevents entering unplayable Water Sort levels while preserving 500-level catalog and progression records', () => {
+  assert.equal(getWaterPlayableCount(), 10);
+  for (let lvl = 1; lvl <= 10; lvl += 1) {
+    assert.equal(isLevelPlayable('water', lvl), true);
+  }
+  assert.equal(isLevelPlayable('water', 11), false);
+  assert.equal(isLevelPlayable('water', 500), false);
+
+  // Unplayable saved levels safely resolve to the nearest playable level rather than blank boards
+  assert.equal(resolvePlayableWaterLevel(11), 10);
+  assert.equal(resolvePlayableWaterLevel(250), 10);
+  assert.equal(resolvePlayableWaterLevel(5), 5);
+
+  // Completing Level 10 unlocks Level 11 in progression but keeps currentLevel on playable Level 10
+  let profile = createDefaultPlayerProfile('2026-12-12T00:00:00.000Z');
+  profile.progression.water.highestUnlockedLevel = 10;
+  profile.progression.water.currentLevel = 10;
+
+  const after10 = completeWaterSortLevel(profile, 10, 18, 22, '2026-12-12T02:00:00.000Z');
+  assert.equal(after10.profile.progression.water.highestUnlockedLevel, 11);
+  assert.equal(after10.profile.progression.water.records[10].completed, true);
+  assert.equal(after10.profile.progression.water.records[11].unlocked, true);
+  assert.equal(after10.profile.progression.water.currentLevel, 10);
+
+  // Attempting to select unplayable Water Sort level 11 does not switch currentLevel to 11
+  const attemptSelect11 = selectModeLevel(after10.profile, 'water', 11);
+  assert.equal(attemptSelect11.progression.water.currentLevel, 10);
+
+  // Selecting playable Water Sort level 4 still succeeds, and Ball Sort remains unaffected
+  const select4 = selectModeLevel(attemptSelect11, 'water', 4);
+  assert.equal(select4.progression.water.currentLevel, 4);
+  assert.equal(isLevelPlayable('ball', 11), true);
 });

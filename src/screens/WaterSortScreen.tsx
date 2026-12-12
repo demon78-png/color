@@ -24,6 +24,7 @@ import {
 import {
   getLevelProgress,
   getSeededLevelDefinition,
+  resolvePlayableWaterLevel,
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import type { WaterSortCompletionOutcome } from '../systems/profileManager';
@@ -52,8 +53,11 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   onReturnMainMenu,
   onPauseStateChange,
 }) => {
+  const requestedLevel = profile.progression.water.currentLevel;
+  const initialPlayableLevel = resolvePlayableWaterLevel(requestedLevel);
+
   const [activeLevelNumber, setActiveLevelNumber] = useState<number>(
-    profile.progression.water.currentLevel,
+    initialPlayableLevel,
   );
   const levelDef = useMemo(
     () => getSeededLevelDefinition('water', activeLevelNumber),
@@ -78,8 +82,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const [victoryOutcome, setVictoryOutcome] =
     useState<WaterSortCompletionOutcome | null>(null);
 
-  const [statusNote, setStatusNote] = useState<string>(
-    'Tap a bottle to select its top liquid, then tap another bottle to pour.',
+  const [statusNote, setStatusNote] = useState<string>(() =>
+    requestedLevel !== initialPlayableLevel
+      ? `Level ${requestedLevel} arrives in a later milestone · Loaded playable Level ${initialPlayableLevel}.`
+      : 'Tap a bottle to select its top liquid, then tap another bottle to pour.',
   );
   const [pouringMove, setPouringMove] = useState<ActivePourAnimation | null>(null);
   const [invalidBottleIndex, setInvalidBottleIndex] = useState<number | null>(null);
@@ -114,9 +120,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const loadBoardForLevel = useCallback(
     (targetLevel: number) => {
       clearTransientTimers();
-      const def = getSeededLevelDefinition('water', targetLevel);
+      const safeLevel = resolvePlayableWaterLevel(targetLevel);
+      const def = getSeededLevelDefinition('water', safeLevel);
       recordedWinForRunRef.current = false;
-      setActiveLevelNumber(targetLevel);
+      setActiveLevelNumber(safeLevel);
       setPouringMove(null);
       setInvalidBottleIndex(null);
       setHintMove(null);
@@ -134,7 +141,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setStatusNote(
         def.hasPlayableConfiguration
           ? `Level ${def.levelNumber} ready · Tap a bottle to select and pour matching colours.`
-          : `Level ${def.levelNumber} carries metadata only until Milestone 4.`,
+          : `Level ${def.levelNumber} arrives in a later milestone.`,
       );
     },
     [clearTransientTimers],
@@ -175,6 +182,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setGameState(result.state);
       setStatusNote(
         `Bottle ${bottleIndex + 1} selected · Tap a matching or empty bottle to pour, or tap again to deselect.`,
+      );
+      return;
+    }
+
+    if (result.outcome === 'switched_selection') {
+      setGameState(result.state);
+      setStatusNote(
+        `Switched selection to Bottle ${bottleIndex + 1} · Tap a matching or empty bottle to pour.`,
       );
       return;
     }
@@ -406,12 +421,13 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 <GameButton
                   variant="cyan"
                   onClick={() => {
-                    onAdvanceToLevel(10);
-                    loadBoardForLevel(10);
+                    const playableFallback = resolvePlayableWaterLevel(levelDef.levelNumber);
+                    onAdvanceToLevel(playableFallback);
+                    loadBoardForLevel(playableFallback);
                   }}
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Play Level 10</span>
+                  <span>Play Available Level</span>
                 </GameButton>
                 <GameButton variant="secondary" onClick={onOpenLevelSelect}>
                   <Grid3X3 className="w-4 h-4" />

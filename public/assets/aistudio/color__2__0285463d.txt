@@ -1,0 +1,158 @@
+M2 — Water Sort Gameplay Corrections and Verification
+
+You are continuing development of my EXISTING Color Sorting Game project.
+
+The project uses React, TypeScript, and Vite. Inspect the current source code before making changes.
+
+NON-NEGOTIABLE PRESERVATION RULES
+
+- Do NOT rebuild the project from scratch.
+- Do NOT replace the existing architecture.
+- Preserve all completed M1 functionality.
+- Preserve the existing Water Sort engine and its current working features.
+- Preserve Ball Sort navigation and its existing preview screen.
+- Preserve player profiles, local saves, progression, achievements, settings, and existing UI components.
+- Do not delete or rename working files unnecessarily.
+- Do not introduce a backend, API keys, advertising SDKs, or monetization.
+- Do not start M3 or M4.
+- Do not push changes to GitHub.
+- Make only changes required for M2 corrections and verification.
+
+TASK 1 — FIX BOTTLE SELECTION
+
+Inspect:
+
+"src/game/water-sort/waterSortEngine.ts"
+
+Current issue:
+
+When a player selects one bottle and taps a different bottle containing an incompatible colour, the current implementation clears the selection.
+
+Expected behaviour:
+
+1. Tapping a non-empty bottle with no active selection selects that bottle.
+2. Tapping the selected bottle again deselects it.
+3. Tapping a compatible bottle performs the pour.
+4. Tapping an incompatible non-empty bottle selects that bottle as the new source instead of clearing selection.
+5. Tapping an empty bottle attempts to pour into it.
+6. Invalid moves must never change bottle contents or increase the move counter.
+7. Completed levels must ignore further bottle interactions.
+
+Keep "applyMove()" validation strict. An incompatible pour must remain invalid; only the tap interaction should change its selection behaviour.
+
+Update the "TapBottleOutcome" type and "tapBottle()" implementation if necessary.
+
+Ensure the Water Sort screen displays an appropriate status message when the player switches source bottles.
+
+TASK 2 — UPDATE AND EXPAND TESTS
+
+Inspect:
+
+"src/game/water-sort/waterSortEngine.test.ts"
+
+Update the existing interaction test to reflect the corrected selection behaviour.
+
+Add tests covering:
+
+- Switching from one selected non-empty bottle to another incompatible bottle.
+- Confirming that switching selection does not increase moves.
+- Confirming that bottle contents remain unchanged when switching selection.
+- Pouring successfully after switching selection.
+- Invalid pours into full bottles.
+- Tapping empty bottles.
+- Preventing moves after victory.
+- Undo and restart after multiple moves.
+
+Keep all existing valid tests.
+
+Do not weaken existing assertions just to make tests pass.
+
+TASK 3 — PREVENT ACCESS TO UNPLAYABLE WATER LEVELS
+
+Inspect:
+
+- "src/progression/levelCatalog.ts"
+- "src/screens/LevelSelectScreen.tsx"
+- "src/screens/WaterSortScreen.tsx"
+- "src/App.tsx"
+- "src/hooks/useGameSave.ts"
+- "src/systems/profileManager.ts"
+
+Current situation:
+
+- Water Sort levels 1–10 have playable configurations.
+- Water Sort levels 11–500 currently contain metadata and deterministic seeds only.
+- M4 is responsible for procedural generation and solvability validation.
+
+Required behaviour:
+
+1. Keep all 500 Water Sort level entries visible in the level catalogue.
+2. Keep existing progression and completion records intact.
+3. Do not allow players to enter a Water Sort level without a playable configuration.
+4. Clearly identify unavailable levels as coming in a later milestone.
+5. Prevent the game from displaying an empty playable board when the saved current level has no playable configuration.
+6. Ensure completing level 10 does not lead the player into a broken or blank game screen.
+7. Do not permanently hardcode assumptions that would prevent M4 from making levels 11–500 playable later.
+8. Do not change Ball Sort gameplay or start its engine.
+
+Add tests for the relevant level availability and progression behaviour.
+
+TASK 4 — PRESERVE ALL OTHER FEATURES
+
+Verify that the following still work:
+
+- Main menu.
+- Mode selection.
+- Water Sort screen.
+- Ball Sort preview and navigation.
+- Level selection.
+- Water Sort bottle animations.
+- Undo.
+- Restart confirmation.
+- Move counter.
+- Hint.
+- Victory modal.
+- Level completion rewards.
+- Local save persistence.
+- Reduced-motion setting.
+- Colour-blind labels.
+- Settings and navigation.
+
+Do not introduce new features outside M2.
+
+TASK 5 — RUN PROJECT VERIFICATION
+
+Run these commands in the project environment:
+
+"npm test"
+
+"npm run lint"
+
+"npm run build"
+
+Fix errors caused by your changes.
+
+Do not claim a command passed unless you actually ran it successfully.
+
+If dependency installation or the environment prevents a command from running, report that honestly and identify the blocker.
+
+FINAL REPORT REQUIRED
+
+When finished, report:
+
+1. Files inspected.
+2. Files changed.
+3. Bottle selection correction.
+4. Unplayable-level protection.
+5. Tests added or updated.
+6. "npm test" result.
+7. "npm run lint" result.
+8. "npm run build" result.
+9. Any remaining M2 issues.
+10. Confirmation that M1 functionality was preserved.
+
+STOP after M2 corrections and verification.
+
+Do not start M3, M4, monetization, publishing, or deployment.
+
+Do not push to GitHub. Wait for my approval.
