@@ -16,15 +16,17 @@ import {
   restartBallLevel,
   tapTube,
   undoBallMove,
-  validateBallSortLevelConfig,
   type BallSortState,
 } from '../game/ball-sort/ballSortEngine';
 import {
   getLevelProgress,
   getSeededLevelDefinition,
+  loadValidatedLevelDefinitionAsync,
   resolvePlayableBallLevel,
   TOTAL_BALL_LEVELS,
 } from '../progression/levelCatalog';
+import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
+import type { SeededLevelDefinition } from '../types/level';
 import type { LevelCompletionOutcome } from '../systems/profileManager';
 import { PUZZLE_PALETTE } from '../types/game';
 import type { PlayerProfile } from '../types/profile';
@@ -58,10 +60,17 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   const [activeLevelNumber, setActiveLevelNumber] = useState<number>(
     initialPlayableLevel,
   );
-  const levelDef = useMemo(
-    () => getSeededLevelDefinition('ball', activeLevelNumber),
-    [activeLevelNumber],
-  );
+  const [overrideLevelDef, setOverrideLevelDef] =
+    useState<SeededLevelDefinition | null>(null);
+  const [isRetryingGeneration, setIsRetryingGeneration] = useState(false);
+
+  const levelDef = useMemo(() => {
+    if (overrideLevelDef && overrideLevelDef.levelNumber === activeLevelNumber) {
+      return overrideLevelDef;
+    }
+    return getSeededLevelDefinition('ball', activeLevelNumber);
+  }, [activeLevelNumber, overrideLevelDef]);
+
   const savedLevelRecord = getLevelProgress(
     profile.progression.ball,
     activeLevelNumber,
@@ -69,10 +78,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
   const boardValidation = useMemo(
     () =>
-      validateBallSortLevelConfig(
-        levelDef.previewContainers ?? [],
-        levelDef.capacity,
-      ),
+      validateGeneratedLevelConfiguration(levelDef.previewContainers ?? [], {
+        mode: 'ball',
+        capacity: levelDef.capacity,
+      }),
     [levelDef.capacity, levelDef.previewContainers],
   );
   const isPlayableBoard = Boolean(
@@ -133,13 +142,14 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       clearTransientTimers();
       const safeLevel = resolvePlayableBallLevel(targetLevel);
       const def = getSeededLevelDefinition('ball', safeLevel);
-      const validation = validateBallSortLevelConfig(
+      const validation = validateGeneratedLevelConfiguration(
         def.previewContainers ?? [],
-        def.capacity,
+        { mode: 'ball', capacity: def.capacity },
       );
       const playable = Boolean(def.hasPlayableConfiguration && validation.valid);
 
       recordedWinForRunRef.current = false;
+      setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setMovedToIndex(null);
       setInvalidTubeIndex(null);
@@ -158,11 +168,43 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setStatusNote(
         playable
           ? `Level ${def.levelNumber} ready · Tap a tube to lift and move matching balls.`
-          : `Level ${def.levelNumber} arrives in a later milestone.`,
+          : `Level ${def.levelNumber} could not be validated cleanly. Retry generation or switch levels.`,
       );
     },
     [clearTransientTimers],
   );
+
+  const handleRetryGeneration = async () => {
+    setIsRetryingGeneration(true);
+    try {
+      const nextDef = await loadValidatedLevelDefinitionAsync(
+        'ball',
+        activeLevelNumber,
+        true,
+      );
+      setOverrideLevelDef(nextDef);
+      if (nextDef.hasPlayableConfiguration && nextDef.previewContainers) {
+        recordedWinForRunRef.current = false;
+        setGameState(
+          createInitialBallSortState({
+            levelNumber: nextDef.levelNumber,
+            capacity: nextDef.capacity,
+            tubes: nextDef.previewContainers,
+          }),
+        );
+        setStatusNote(
+          `Level ${nextDef.levelNumber} validated and ready · Tap a tube to move.`,
+        );
+      } else {
+        setStatusNote(
+          nextDef.generationError ??
+            'Validation retry failed. Please select another playable level.',
+        );
+      }
+    } finally {
+      setIsRetryingGeneration(false);
+    }
+  };
 
   useEffect(() => {
     onPauseStateChange?.(paused);
@@ -418,26 +460,33 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           ) : (
             <div className="max-w-lg mx-auto text-center py-8 px-4 space-y-4">
               <h2 className="font-display text-2xl font-bold text-white">
-                Level {levelDef.levelNumber} Seed Prepared
+                Level {levelDef.levelNumber} Validation Unavailable
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                This level currently stores progression and deterministic seed metadata ({levelDef.seed},{' '}
-                {levelDef.containerCount} tubes) ahead of Milestone 4 procedural puzzle generation.
-                Curated playable Ball Sort is ready on Level 1.
+                {levelDef.generationError ??
+                  boardValidation.reason ??
+                  'This puzzle configuration could not be validated safely.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <GameButton
                   variant="violet"
+                  disabled={isRetryingGeneration}
+                  onClick={handleRetryGeneration}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{isRetryingGeneration ? 'Validating…' : 'Retry Generation'}</span>
+                </GameButton>
+                <GameButton
+                  variant="secondary"
                   onClick={() => {
-                    const playableFallback = resolvePlayableBallLevel(levelDef.levelNumber);
+                    const playableFallback = resolvePlayableBallLevel(1);
                     onAdvanceToLevel(playableFallback);
                     loadBoardForLevel(playableFallback);
                   }}
                 >
-                  <RotateCcw className="w-4 h-4" />
                   <span>Play Available Level</span>
                 </GameButton>
-                <GameButton variant="secondary" onClick={onOpenLevelSelect}>
+                <GameButton variant="ghost" onClick={onOpenLevelSelect}>
                   <Grid3X3 className="w-4 h-4" />
                   <span>Level Selection</span>
                 </GameButton>

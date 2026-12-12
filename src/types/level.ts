@@ -22,10 +22,14 @@ export interface SeededLevelDefinition {
   parMoves: number;
   /**
    * Deterministic bottle/tube layout when a curated or generated level exists.
-   * Full M4 puzzle generation & solver validation will populate all 1,000+ levels.
+   * Validated configurations populate all 500 levels per mode in M4.
    */
   hasPlayableConfiguration?: boolean;
   previewContainers?: PuzzleColorId[][];
+  generatorVersion?: string;
+  verifiedAttempt?: number;
+  solverMoves?: number;
+  generationError?: string;
 }
 
 export interface LevelProgressRecord {

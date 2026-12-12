@@ -206,7 +206,7 @@ test('21. Ball Sort completion awards coins once, unlocks first_drop, persists, 
   assert.equal(firstClear.profile.statistics.totalLevelsCompleted, 2);
   assert.equal(firstClear.profile.achievements.first_drop.unlocked, true);
   assert.equal(firstClear.profile.progression.ball.highestUnlockedLevel, 2);
-  assert.equal(firstClear.profile.progression.ball.currentLevel, 1);
+  assert.equal(firstClear.profile.progression.ball.currentLevel, 2);
   assert.equal(firstClear.profile.progression.water.highestUnlockedLevel, 2);
   assert.equal(firstClear.profile.progression.water.records[1].bestMoves, 16);
 

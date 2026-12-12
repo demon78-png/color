@@ -24,9 +24,12 @@ import {
 import {
   getLevelProgress,
   getSeededLevelDefinition,
+  loadValidatedLevelDefinitionAsync,
   resolvePlayableWaterLevel,
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
+import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
+import type { SeededLevelDefinition } from '../types/level';
 import type { WaterSortCompletionOutcome } from '../systems/profileManager';
 import type { PlayerProfile } from '../types/profile';
 
@@ -59,13 +62,32 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const [activeLevelNumber, setActiveLevelNumber] = useState<number>(
     initialPlayableLevel,
   );
-  const levelDef = useMemo(
-    () => getSeededLevelDefinition('water', activeLevelNumber),
-    [activeLevelNumber],
-  );
+  const [overrideLevelDef, setOverrideLevelDef] =
+    useState<SeededLevelDefinition | null>(null);
+  const [isRetryingGeneration, setIsRetryingGeneration] = useState(false);
+
+  const levelDef = useMemo(() => {
+    if (overrideLevelDef && overrideLevelDef.levelNumber === activeLevelNumber) {
+      return overrideLevelDef;
+    }
+    return getSeededLevelDefinition('water', activeLevelNumber);
+  }, [activeLevelNumber, overrideLevelDef]);
+
   const savedLevelRecord = getLevelProgress(
     profile.progression.water,
     activeLevelNumber,
+  );
+
+  const boardValidation = useMemo(
+    () =>
+      validateGeneratedLevelConfiguration(levelDef.previewContainers ?? [], {
+        mode: 'water',
+        capacity: levelDef.capacity,
+      }),
+    [levelDef.capacity, levelDef.previewContainers],
+  );
+  const isPlayableBoard = Boolean(
+    levelDef.hasPlayableConfiguration && boardValidation.valid,
   );
 
   const [gameState, setGameState] = useState<WaterSortState>(() =>
@@ -122,7 +144,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       clearTransientTimers();
       const safeLevel = resolvePlayableWaterLevel(targetLevel);
       const def = getSeededLevelDefinition('water', safeLevel);
+      const validation = validateGeneratedLevelConfiguration(
+        def.previewContainers ?? [],
+        { mode: 'water', capacity: def.capacity },
+      );
+      const playable = Boolean(def.hasPlayableConfiguration && validation.valid);
+
       recordedWinForRunRef.current = false;
+      setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setPouringMove(null);
       setInvalidBottleIndex(null);
@@ -139,13 +168,45 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         }),
       );
       setStatusNote(
-        def.hasPlayableConfiguration
+        playable
           ? `Level ${def.levelNumber} ready · Tap a bottle to select and pour matching colours.`
-          : `Level ${def.levelNumber} arrives in a later milestone.`,
+          : `Level ${def.levelNumber} could not be validated cleanly. Retry generation or switch levels.`,
       );
     },
     [clearTransientTimers],
   );
+
+  const handleRetryGeneration = async () => {
+    setIsRetryingGeneration(true);
+    try {
+      const nextDef = await loadValidatedLevelDefinitionAsync(
+        'water',
+        activeLevelNumber,
+        true,
+      );
+      setOverrideLevelDef(nextDef);
+      if (nextDef.hasPlayableConfiguration && nextDef.previewContainers) {
+        recordedWinForRunRef.current = false;
+        setGameState(
+          createInitialWaterSortState({
+            levelNumber: nextDef.levelNumber,
+            capacity: nextDef.capacity,
+            bottles: nextDef.previewContainers,
+          }),
+        );
+        setStatusNote(
+          `Level ${nextDef.levelNumber} validated and ready · Tap a bottle to pour.`,
+        );
+      } else {
+        setStatusNote(
+          nextDef.generationError ??
+            'Validation retry failed. Please select another playable level.',
+        );
+      }
+    } finally {
+      setIsRetryingGeneration(false);
+    }
+  };
 
   useEffect(() => {
     onPauseStateChange?.(paused);
@@ -171,7 +232,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   );
 
   const handleBottleTap = (bottleIndex: number) => {
-    if (!levelDef.hasPlayableConfiguration || gameState.isCompleted || paused) {
+    if (!isPlayableBoard || gameState.isCompleted || paused) {
       return;
     }
 
@@ -275,7 +336,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   }, [clearTransientTimers, levelDef.levelNumber]);
 
   const handleRequestRestart = () => {
-    if (!levelDef.hasPlayableConfiguration) return;
+    if (!isPlayableBoard) return;
     if (gameState.moves > 0 && !gameState.isCompleted) {
       setPaused(false);
       setRestartConfirmOpen(true);
@@ -285,7 +346,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   };
 
   const handleActionSelect = (action: GameActionType) => {
-    if (!levelDef.hasPlayableConfiguration) return;
+    if (!isPlayableBoard) return;
 
     if (action === 'undo') {
       if (gameState.isCompleted) {
@@ -376,7 +437,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         </GlassPanel>
 
         <GlassPanel className="w-full px-3 sm:px-8 py-5 sm:py-8">
-          {levelDef.hasPlayableConfiguration ? (
+          {isPlayableBoard ? (
             <>
               <WaterSortBoardPreview
                 containers={gameState.bottles}
@@ -410,26 +471,33 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           ) : (
             <div className="max-w-lg mx-auto text-center py-8 px-4 space-y-4">
               <h2 className="font-display text-2xl font-bold text-white">
-                Level {levelDef.levelNumber} Seed Prepared
+                Level {levelDef.levelNumber} Validation Unavailable
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed">
-                This level currently stores progression and deterministic seed metadata ({levelDef.seed},{' '}
-                {levelDef.containerCount} bottles) ahead of Milestone 4 procedural puzzle generation.
-                Curated playable puzzles are ready for Levels 1–10.
+                {levelDef.generationError ??
+                  boardValidation.reason ??
+                  'This puzzle configuration could not be validated safely.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <GameButton
                   variant="cyan"
+                  disabled={isRetryingGeneration}
+                  onClick={handleRetryGeneration}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{isRetryingGeneration ? 'Validating…' : 'Retry Generation'}</span>
+                </GameButton>
+                <GameButton
+                  variant="secondary"
                   onClick={() => {
-                    const playableFallback = resolvePlayableWaterLevel(levelDef.levelNumber);
+                    const playableFallback = resolvePlayableWaterLevel(1);
                     onAdvanceToLevel(playableFallback);
                     loadBoardForLevel(playableFallback);
                   }}
                 >
-                  <RotateCcw className="w-4 h-4" />
                   <span>Play Available Level</span>
                 </GameButton>
-                <GameButton variant="secondary" onClick={onOpenLevelSelect}>
+                <GameButton variant="ghost" onClick={onOpenLevelSelect}>
                   <Grid3X3 className="w-4 h-4" />
                   <span>Level Selection</span>
                 </GameButton>
@@ -445,12 +513,12 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         undoCount={gameState.history.length}
         disabledActions={{
           undo:
-            !levelDef.hasPlayableConfiguration ||
+            !isPlayableBoard ||
             gameState.history.length === 0 ||
             gameState.isCompleted,
-          restart: !levelDef.hasPlayableConfiguration || (gameState.moves === 0 && !gameState.isCompleted),
-          hint: !levelDef.hasPlayableConfiguration || gameState.isCompleted,
-          extra_container: !levelDef.hasPlayableConfiguration || gameState.isCompleted,
+          restart: !isPlayableBoard || (gameState.moves === 0 && !gameState.isCompleted),
+          hint: !isPlayableBoard || gameState.isCompleted,
+          extra_container: !isPlayableBoard || gameState.isCompleted,
         }}
       />
 

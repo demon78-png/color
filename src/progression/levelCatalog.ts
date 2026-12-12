@@ -1,3 +1,14 @@
+import { getDifficultyConfigForLevel, getDifficultyTierForLevel } from '../game/level-generation/difficultyConfig';
+import {
+  generateAndValidateLevel,
+  generateAndValidateLevelAsync,
+  getCachedGeneratedLevel,
+  getGeneratorVersionForMode,
+} from '../game/level-generation/levelGenerator';
+import {
+  getValidatedManifestEntry,
+  isLevelInValidatedManifest,
+} from '../game/level-generation/validatedManifest';
 import type { GameMode, PuzzleColorId } from '../types/game';
 import type {
   DifficultyCategory,
@@ -13,10 +24,9 @@ export const TOTAL_BALL_LEVELS = 500;
 export const CONTAINER_CAPACITY = 4;
 
 /**
- * Curated Level 1 preview layout for Ball Sort (M1 visual board rendering).
- * Ball Sort gameplay engine and level generation arrive in M3/M4.
+ * Curated Level 1 layout for Ball Sort (preserved untouched since M1/M3).
  */
-const BALL_LEVEL_1_PREVIEW: PuzzleColorId[][] = [
+export const BALL_LEVEL_1_CURATED: readonly (readonly PuzzleColorId[])[] = [
   ['violet', 'teal', 'gold', 'coral'],
   ['coral', 'violet', 'teal', 'gold'],
   ['gold', 'coral', 'violet', 'teal'],
@@ -30,12 +40,7 @@ export function getTotalLevelsForMode(mode: GameMode): number {
 }
 
 export function getDifficultyForLevel(levelNumber: number): DifficultyCategory {
-  if (levelNumber <= 20) return 'beginner';
-  if (levelNumber <= 80) return 'easy';
-  if (levelNumber <= 180) return 'medium';
-  if (levelNumber <= 320) return 'hard';
-  if (levelNumber <= 430) return 'expert';
-  return 'master';
+  return getDifficultyTierForLevel(levelNumber);
 }
 
 export function buildDeterministicLevelSeed(mode: GameMode, levelNumber: number): string {
@@ -48,9 +53,24 @@ export function buildDeterministicLevelSeed(mode: GameMode, levelNumber: number)
   return `${prefix}-${padded}-${tag}`;
 }
 
+function getCuratedContainers(
+  mode: GameMode,
+  levelNumber: number,
+): PuzzleColorId[][] | undefined {
+  if (mode === 'water') {
+    const curated = CURATED_WATER_SORT_LEVELS[levelNumber];
+    return curated ? curated.map((bottle) => [...bottle]) : undefined;
+  }
+  if (levelNumber === 1) {
+    return BALL_LEVEL_1_CURATED.map((tube) => [...tube]);
+  }
+  return undefined;
+}
+
 /**
- * Computes scalable level metadata on demand for any level from 1..500+
- * without pre-allocating 1,000 puzzle arrays in memory.
+ * Computes scalable level metadata and validated configuration on demand
+ * for any level from 1..500 per mode, preserving curated levels untouched
+ * and lazily generating procedural levels using pre-validated deterministic seeds.
  */
 export function getSeededLevelDefinition(
   mode: GameMode,
@@ -58,58 +78,203 @@ export function getSeededLevelDefinition(
 ): SeededLevelDefinition {
   const maxLevels = getTotalLevelsForMode(mode);
   const clampedLevel = Math.max(1, Math.min(maxLevels, Math.floor(levelNumber)));
-  const difficulty = getDifficultyForLevel(clampedLevel);
+  const difficultyConfig = getDifficultyConfigForLevel(mode, clampedLevel);
+  const seed = buildDeterministicLevelSeed(mode, clampedLevel);
+  const manifestEntry = getValidatedManifestEntry(mode, clampedLevel);
 
-  const colorCountByDifficulty: Record<DifficultyCategory, number> = {
-    beginner: 4,
-    easy: 5,
-    medium: 7,
-    hard: 9,
-    expert: 10,
-    master: 12,
-  };
+  const curatedContainers = getCuratedContainers(mode, clampedLevel);
+  if (curatedContainers) {
+    const colorCount = Math.max(
+      1,
+      curatedContainers.filter((c) => c.length > 0).length,
+    );
+    const parMoves =
+      manifestEntry?.parMoves ??
+      colorCount * 4 + (difficultyConfig.tier === 'beginner' ? 2 : 6);
 
-  let colorCount = colorCountByDifficulty[difficulty];
-  const emptyContainerCount = 2;
-  let containerCount = colorCount + emptyContainerCount;
-
-  let previewContainers: PuzzleColorId[][] | undefined;
-  let hasPlayableConfiguration = false;
-
-  if (mode === 'water') {
-    const curated = CURATED_WATER_SORT_LEVELS[clampedLevel];
-    if (curated) {
-      previewContainers = curated.map((bottle) => [...bottle]);
-      containerCount = curated.length;
-      colorCount = Math.max(1, curated.filter((b) => b.length > 0).length);
-      hasPlayableConfiguration = true;
-    }
-  } else if (clampedLevel === 1) {
-    previewContainers = BALL_LEVEL_1_PREVIEW.map((tube) => [...tube]);
-    containerCount = BALL_LEVEL_1_PREVIEW.length;
-    colorCount = Math.max(1, BALL_LEVEL_1_PREVIEW.filter((t) => t.length > 0).length);
-    hasPlayableConfiguration = true;
+    return {
+      mode,
+      levelNumber: clampedLevel,
+      seed,
+      difficulty: difficultyConfig.tier,
+      colorCount,
+      containerCount: curatedContainers.length,
+      emptyContainerCount: curatedContainers.filter((c) => c.length === 0).length,
+      capacity: CONTAINER_CAPACITY,
+      parMoves,
+      hasPlayableConfiguration: true,
+      previewContainers: curatedContainers,
+      generatorVersion: 'curated',
+      verifiedAttempt: 0,
+      solverMoves: manifestEntry?.solutionMoves,
+    };
   }
 
-  const parMoves = colorCount * 4 + (difficulty === 'beginner' ? 2 : 6);
+  if (manifestEntry) {
+    const generated = generateAndValidateLevel(mode, clampedLevel, seed, {
+      knownVerifiedAttempt: manifestEntry.attempt,
+      knownParMoves: manifestEntry.parMoves,
+    });
+
+    if (generated.ok && generated.containers) {
+      return {
+        mode,
+        levelNumber: clampedLevel,
+        seed,
+        difficulty: difficultyConfig.tier,
+        colorCount: generated.difficultyConfig.colorCount,
+        containerCount: generated.containers.length,
+        emptyContainerCount: generated.difficultyConfig.emptyContainerCount,
+        capacity: generated.difficultyConfig.capacity,
+        parMoves: generated.parMoves,
+        hasPlayableConfiguration: true,
+        previewContainers: generated.containers.map((c) => [...c]),
+        generatorVersion: generated.generatorVersion,
+        verifiedAttempt: generated.attemptUsed,
+        solverMoves: manifestEntry.solutionMoves,
+      };
+    }
+
+    return {
+      mode,
+      levelNumber: clampedLevel,
+      seed,
+      difficulty: difficultyConfig.tier,
+      colorCount: difficultyConfig.colorCount,
+      containerCount: difficultyConfig.containerCount,
+      emptyContainerCount: difficultyConfig.emptyContainerCount,
+      capacity: CONTAINER_CAPACITY,
+      parMoves: manifestEntry.parMoves,
+      hasPlayableConfiguration: false,
+      generatorVersion: getGeneratorVersionForMode(mode),
+      generationError: generated.error ?? 'Level configuration failed validation.',
+    };
+  }
+
+  const cached = getCachedGeneratedLevel(mode, clampedLevel);
+  if (cached && cached.ok && cached.containers) {
+    return {
+      mode,
+      levelNumber: clampedLevel,
+      seed,
+      difficulty: difficultyConfig.tier,
+      colorCount: cached.difficultyConfig.colorCount,
+      containerCount: cached.containers.length,
+      emptyContainerCount: cached.difficultyConfig.emptyContainerCount,
+      capacity: cached.difficultyConfig.capacity,
+      parMoves: cached.parMoves,
+      hasPlayableConfiguration: true,
+      previewContainers: cached.containers.map((c) => [...c]),
+      generatorVersion: cached.generatorVersion,
+      verifiedAttempt: cached.attemptUsed,
+      solverMoves: cached.solvability?.solutionLength ?? undefined,
+    };
+  }
 
   return {
     mode,
     levelNumber: clampedLevel,
-    seed: buildDeterministicLevelSeed(mode, clampedLevel),
-    difficulty,
-    colorCount,
-    containerCount,
-    emptyContainerCount,
+    seed,
+    difficulty: difficultyConfig.tier,
+    colorCount: difficultyConfig.colorCount,
+    containerCount: difficultyConfig.containerCount,
+    emptyContainerCount: difficultyConfig.emptyContainerCount,
     capacity: CONTAINER_CAPACITY,
-    parMoves,
-    hasPlayableConfiguration,
-    previewContainers,
+    parMoves: difficultyConfig.colorCount * 4 + difficultyConfig.parSlackMoves,
+    hasPlayableConfiguration: false,
+    generatorVersion: getGeneratorVersionForMode(mode),
+    generationError: 'Level has not passed validation and solvability verification yet.',
   };
 }
 
+/**
+ * Non-blocking async loader that verifies/regenerates a level on demand without
+ * freezing the UI thread if called outside the manifest fast-path or on retry.
+ */
+export async function loadValidatedLevelDefinitionAsync(
+  mode: GameMode,
+  levelNumber: number,
+  forceRegenerate: boolean = false,
+): Promise<SeededLevelDefinition> {
+  if (!forceRegenerate) {
+    const quick = getSeededLevelDefinition(mode, levelNumber);
+    if (quick.hasPlayableConfiguration && quick.previewContainers) {
+      return quick;
+    }
+  }
+
+  const maxLevels = getTotalLevelsForMode(mode);
+  const clampedLevel = Math.max(1, Math.min(maxLevels, Math.floor(levelNumber)));
+  const difficultyConfig = getDifficultyConfigForLevel(mode, clampedLevel);
+  const seed = buildDeterministicLevelSeed(mode, clampedLevel);
+  const curatedContainers = getCuratedContainers(mode, clampedLevel);
+  if (curatedContainers) {
+    return getSeededLevelDefinition(mode, clampedLevel);
+  }
+
+  const manifestEntry = getValidatedManifestEntry(mode, clampedLevel);
+  const generated = await generateAndValidateLevelAsync(mode, clampedLevel, seed, {
+    knownVerifiedAttempt: forceRegenerate ? undefined : manifestEntry?.attempt,
+    knownParMoves: forceRegenerate ? undefined : manifestEntry?.parMoves,
+    forceRegenerate,
+  });
+
+  if (generated.ok && generated.containers) {
+    return {
+      mode,
+      levelNumber: clampedLevel,
+      seed,
+      difficulty: difficultyConfig.tier,
+      colorCount: generated.difficultyConfig.colorCount,
+      containerCount: generated.containers.length,
+      emptyContainerCount: generated.difficultyConfig.emptyContainerCount,
+      capacity: generated.difficultyConfig.capacity,
+      parMoves: generated.parMoves,
+      hasPlayableConfiguration: true,
+      previewContainers: generated.containers.map((c) => [...c]),
+      generatorVersion: generated.generatorVersion,
+      verifiedAttempt: generated.attemptUsed,
+      solverMoves: generated.solvability?.solutionLength ?? manifestEntry?.solutionMoves,
+    };
+  }
+
+  return {
+    mode,
+    levelNumber: clampedLevel,
+    seed,
+    difficulty: difficultyConfig.tier,
+    colorCount: difficultyConfig.colorCount,
+    containerCount: difficultyConfig.containerCount,
+    emptyContainerCount: difficultyConfig.emptyContainerCount,
+    capacity: CONTAINER_CAPACITY,
+    parMoves: difficultyConfig.colorCount * 4 + difficultyConfig.parSlackMoves,
+    hasPlayableConfiguration: false,
+    generatorVersion: generated.generatorVersion,
+    generationError:
+      generated.error ?? 'Could not validate a solvable board for this level.',
+  };
+}
+
+/**
+ * O(1) availability check: a level is only marked playable when it is a
+ * curated puzzle OR has passed M4 validation & solver verification.
+ * Does NOT run a synchronous generation/solver loop during Level Select renders.
+ */
 export function isLevelPlayable(mode: GameMode, levelNumber: number): boolean {
-  return Boolean(getSeededLevelDefinition(mode, levelNumber).hasPlayableConfiguration);
+  const maxLevels = getTotalLevelsForMode(mode);
+  if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > maxLevels) {
+    return false;
+  }
+  if (mode === 'water' && CURATED_WATER_SORT_LEVELS[levelNumber]) {
+    return true;
+  }
+  if (mode === 'ball' && levelNumber === 1) {
+    return true;
+  }
+  if (isLevelInValidatedManifest(mode, levelNumber)) {
+    return true;
+  }
+  return Boolean(getCachedGeneratedLevel(mode, levelNumber)?.ok);
 }
 
 export function resolvePlayableLevel(mode: GameMode, requestedLevel: number): number {

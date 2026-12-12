@@ -528,8 +528,10 @@ test('curated Water Sort Levels 1–10 all satisfy capacity/color invariants and
     assert.ok(hint !== null, `Level ${lvl} should produce a suggested move`);
   }
 
-  // Levels 11-500 explicitly carry metadata only until M4
+  // Levels 11-500 are now procedurally generated and playable in M4
   const level11 = getSeededLevelDefinition('water', 11);
-  assert.equal(level11.hasPlayableConfiguration, false);
-  assert.equal(level11.previewContainers, undefined);
+  assert.equal(level11.hasPlayableConfiguration, true);
+  assert.ok(level11.previewContainers && level11.previewContainers.length >= 6);
+  const level11Moves = solveWithBfs(level11.previewContainers, level11.capacity);
+  assert.ok(level11Moves !== null && level11Moves > 0);
 });
