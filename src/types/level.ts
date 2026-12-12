@@ -21,9 +21,10 @@ export interface SeededLevelDefinition {
   capacity: number;
   parMoves: number;
   /**
-   * Deterministic preview layout for M1 visual board rendering.
+   * Deterministic bottle/tube layout when a curated or generated level exists.
    * Full M4 puzzle generation & solver validation will populate all 1,000+ levels.
    */
+  hasPlayableConfiguration?: boolean;
   previewContainers?: PuzzleColorId[][];
 }
 

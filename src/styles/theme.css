@@ -88,6 +88,35 @@
     0 10px 24px -6px rgba(147, 51, 234, 0.45);
 }
 
+@keyframes bottle-shake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-5px); }
+  48% { transform: translateX(5px); }
+  74% { transform: translateX(-3px); }
+}
+
+@keyframes pour-stream-drop {
+  0% { opacity: 0.25; transform: scaleY(0.45); transform-origin: top center; }
+  45% { opacity: 0.95; transform: scaleY(1); transform-origin: top center; }
+  100% { opacity: 0; transform: scaleY(0.85) translateY(8px); transform-origin: bottom center; }
+}
+
+.animate-bottle-shake {
+  animation: bottle-shake 260ms ease-in-out 1;
+}
+
+.animate-pour-stream {
+  animation: pour-stream-drop 240ms ease-out 1;
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

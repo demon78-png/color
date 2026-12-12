@@ -7,7 +7,12 @@ import {
   saveProfileToStorage,
   type StorageAdapter,
 } from './saveSystem';
-import { createDefaultPlayerProfile } from '../systems/profileManager';
+import {
+  completeWaterSortLevel,
+  createDefaultPlayerProfile,
+  selectModeLevel,
+  setActiveGameMode,
+} from '../systems/profileManager';
 import { CURRENT_SAVE_VERSION } from '../types/save';
 
 function createMemoryStorage(initial: Record<string, string> = {}): StorageAdapter {
@@ -116,3 +121,60 @@ test('handles corrupted JSON and storage write errors safely without throwing', 
   assert.equal(saveErr.ok, false);
   assert.match(saveErr.error ?? '', /QuotaExceededError/);
 });
+
+test('14, 15 & 16. Water Sort completion updates progression/stats while keeping M1 saves and Ball Sort intact', () => {
+  // Simulate an M1 save payload loaded from localStorage with pre-existing Ball Sort progress
+  const m1Profile = createDefaultPlayerProfile('2026-12-10T00:00:00.000Z');
+  m1Profile.coinBalance = 400;
+  m1Profile.displayName = 'M1 Sorter';
+  m1Profile.settings.reducedMotion = true;
+  m1Profile.progression.ball.highestUnlockedLevel = 7;
+  m1Profile.progression.ball.currentLevel = 5;
+  m1Profile.progression.ball.records[1] = {
+    levelNumber: 1,
+    unlocked: true,
+    completed: true,
+    stars: 3,
+    bestMoves: 11,
+    completedAtIso: '2026-12-10T01:00:00.000Z',
+  };
+
+  const storage = createMemoryStorage();
+  saveProfileToStorage(m1Profile, storage);
+  const loaded = loadSavedProfile(storage);
+  assert.equal(loaded.ok, true);
+
+  // Complete Water Sort Level 1 in 15 moves (par 18 -> 3 stars)
+  const afterWin1 = completeWaterSortLevel(loaded.profile, 1, 15, 18, '2026-12-12T10:00:00.000Z');
+  assert.equal(afterWin1.starsEarned, 3);
+  assert.equal(afterWin1.coinsAwarded, 25);
+  assert.equal(afterWin1.profile.progression.water.highestUnlockedLevel, 2);
+  assert.equal(afterWin1.profile.progression.water.currentLevel, 2);
+  assert.equal(afterWin1.profile.progression.water.records[1].completed, true);
+  assert.equal(afterWin1.profile.progression.water.records[1].bestMoves, 15);
+  assert.equal(afterWin1.profile.progression.water.records[2].unlocked, true);
+  assert.equal(afterWin1.profile.statistics.waterLevelsCompleted, 1);
+
+  // Ball Sort progression, settings, and identity remain completely untouched
+  assert.equal(afterWin1.profile.displayName, 'M1 Sorter');
+  assert.equal(afterWin1.profile.settings.reducedMotion, true);
+  assert.equal(afterWin1.profile.progression.ball.highestUnlockedLevel, 7);
+  assert.equal(afterWin1.profile.progression.ball.currentLevel, 5);
+  assert.equal(afterWin1.profile.progression.ball.records[1].bestMoves, 11);
+
+  // Persist and reload from storage
+  saveProfileToStorage(afterWin1.profile, storage);
+  const reloaded = loadSavedProfile(storage);
+  assert.equal(reloaded.ok, true);
+  assert.equal(reloaded.profile.progression.water.highestUnlockedLevel, 2);
+  assert.equal(reloaded.profile.progression.water.records[1].bestMoves, 15);
+  assert.equal(reloaded.profile.progression.ball.highestUnlockedLevel, 7);
+
+  // Ball Sort mode & level selection navigation still operate independently
+  const switchedToBall = setActiveGameMode(reloaded.profile, 'ball');
+  const selectedBallLevel = selectModeLevel(switchedToBall, 'ball', 4);
+  assert.equal(selectedBallLevel.activeMode, 'ball');
+  assert.equal(selectedBallLevel.progression.ball.currentLevel, 4);
+  assert.equal(selectedBallLevel.progression.water.currentLevel, 2);
+});
+

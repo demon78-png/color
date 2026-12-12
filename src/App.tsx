@@ -31,6 +31,7 @@ export default function App() {
     updateDisplayName,
     chooseMode,
     chooseLevel,
+    completeWaterLevel,
     resetLocalProgress,
     dismissStatusMessage,
   } = useGameSave();
@@ -136,6 +137,8 @@ export default function App() {
       {screen === 'water_sort' && (
         <WaterSortScreen
           profile={profile}
+          onCompleteLevel={completeWaterLevel}
+          onAdvanceToLevel={(lvl) => chooseLevel('water', lvl)}
           onOpenLevelSelect={() => handleOpenLevelSelect('water')}
           onOpenSettings={() => navigateTo('settings')}
           onReturnMainMenu={() => setScreen('main_menu')}

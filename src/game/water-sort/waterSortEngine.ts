@@ -1,0 +1,537 @@
+import type { PuzzleColorId } from '../../types/game';
+
+/**
+ * Water Sort liquid stack representation.
+ *
+ * Internal bottle convention:
+ * - Index `0` is the BOTTOM liquid unit resting on the bottle floor.
+ * - Index `bottle.length - 1` (last element) is the TOP liquid unit exposed for pouring.
+ */
+export type WaterSortBottle = PuzzleColorId[];
+
+export interface WaterSortMove {
+  fromIndex: number;
+  toIndex: number;
+  color: PuzzleColorId;
+  amount: number;
+}
+
+export interface WaterSortHistoryEntry {
+  bottles: WaterSortBottle[];
+  moves: number;
+  lastMove: WaterSortMove | null;
+}
+
+export type InvalidPourReason =
+  | 'completed'
+  | 'same_bottle'
+  | 'invalid_index'
+  | 'empty_source'
+  | 'destination_full'
+  | 'color_mismatch';
+
+export interface PourValidationResult {
+  valid: boolean;
+  reason?: InvalidPourReason;
+  amount: number;
+  color: PuzzleColorId | null;
+}
+
+export interface WaterSortState {
+  levelNumber: number;
+  capacity: number;
+  initialBottles: WaterSortBottle[];
+  bottles: WaterSortBottle[];
+  selectedBottleIndex: number | null;
+  moves: number;
+  history: WaterSortHistoryEntry[];
+  isCompleted: boolean;
+  lastMove: WaterSortMove | null;
+}
+
+export interface ApplyMoveResult {
+  state: WaterSortState;
+  valid: boolean;
+  reason?: InvalidPourReason;
+  move: WaterSortMove | null;
+}
+
+export type TapBottleOutcome =
+  | 'ignored_completed'
+  | 'selected'
+  | 'deselected'
+  | 'poured'
+  | 'invalid_pour';
+
+export interface TapBottleResult {
+  state: WaterSortState;
+  outcome: TapBottleOutcome;
+  move: WaterSortMove | null;
+  reason?: InvalidPourReason;
+}
+
+export function cloneBottles(
+  bottles: readonly (readonly PuzzleColorId[])[],
+): WaterSortBottle[] {
+  return bottles.map((bottle) => [...bottle]);
+}
+
+export function getTopColor(
+  bottle: readonly PuzzleColorId[],
+): PuzzleColorId | null {
+  if (bottle.length === 0) return null;
+  return bottle[bottle.length - 1];
+}
+
+export function getTopGroupSize(bottle: readonly PuzzleColorId[]): number {
+  if (bottle.length === 0) return 0;
+  const topColor = bottle[bottle.length - 1];
+  let count = 0;
+  for (let i = bottle.length - 1; i >= 0; i -= 1) {
+    if (bottle[i] === topColor) {
+      count += 1;
+    } else {
+      break;
+    }
+  }
+  return count;
+}
+
+export function canPour(
+  bottles: readonly (readonly PuzzleColorId[])[],
+  fromIndex: number,
+  toIndex: number,
+  capacity: number,
+): PourValidationResult {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= bottles.length ||
+    toIndex >= bottles.length
+  ) {
+    return { valid: false, reason: 'invalid_index', amount: 0, color: null };
+  }
+
+  if (fromIndex === toIndex) {
+    return { valid: false, reason: 'same_bottle', amount: 0, color: null };
+  }
+
+  const source = bottles[fromIndex];
+  const destination = bottles[toIndex];
+
+  const sourceTop = getTopColor(source);
+  if (!sourceTop) {
+    return { valid: false, reason: 'empty_source', amount: 0, color: null };
+  }
+
+  const availableSpace = capacity - destination.length;
+  if (availableSpace <= 0) {
+    return {
+      valid: false,
+      reason: 'destination_full',
+      amount: 0,
+      color: sourceTop,
+    };
+  }
+
+  const destTop = getTopColor(destination);
+  if (destTop !== null && destTop !== sourceTop) {
+    return {
+      valid: false,
+      reason: 'color_mismatch',
+      amount: 0,
+      color: sourceTop,
+    };
+  }
+
+  const topGroupSize = getTopGroupSize(source);
+  const amount = Math.min(topGroupSize, availableSpace);
+
+  return {
+    valid: amount > 0,
+    amount,
+    color: sourceTop,
+  };
+}
+
+export function calculatePourAmount(
+  bottles: readonly (readonly PuzzleColorId[])[],
+  fromIndex: number,
+  toIndex: number,
+  capacity: number,
+): number {
+  const result = canPour(bottles, fromIndex, toIndex, capacity);
+  return result.valid ? result.amount : 0;
+}
+
+export function isBottleCompleted(
+  bottle: readonly PuzzleColorId[],
+  capacity: number,
+): boolean {
+  if (bottle.length !== capacity || bottle.length === 0) return false;
+  const firstColor = bottle[0];
+  for (let i = 1; i < bottle.length; i += 1) {
+    if (bottle[i] !== firstColor) return false;
+  }
+  return true;
+}
+
+export function isLevelVictory(
+  bottles: readonly (readonly PuzzleColorId[])[],
+  capacity: number,
+): boolean {
+  let hasFilledBottle = false;
+  for (const bottle of bottles) {
+    if (bottle.length === 0) continue;
+    hasFilledBottle = true;
+    if (!isBottleCompleted(bottle, capacity)) {
+      return false;
+    }
+  }
+  return hasFilledBottle;
+}
+
+export function createInitialWaterSortState(params: {
+  levelNumber: number;
+  bottles: readonly (readonly PuzzleColorId[])[];
+  capacity: number;
+}): WaterSortState {
+  const initialBottles = cloneBottles(params.bottles);
+  return {
+    levelNumber: params.levelNumber,
+    capacity: params.capacity,
+    initialBottles,
+    bottles: cloneBottles(initialBottles),
+    selectedBottleIndex: null,
+    moves: 0,
+    history: [],
+    isCompleted: isLevelVictory(initialBottles, params.capacity),
+    lastMove: null,
+  };
+}
+
+export function selectBottle(
+  state: WaterSortState,
+  bottleIndex: number | null,
+): WaterSortState {
+  if (state.isCompleted) return state;
+  if (bottleIndex === null) {
+    return state.selectedBottleIndex === null
+      ? state
+      : { ...state, selectedBottleIndex: null };
+  }
+  if (bottleIndex < 0 || bottleIndex >= state.bottles.length) {
+    return state;
+  }
+  if (state.bottles[bottleIndex].length === 0) {
+    return state;
+  }
+  if (state.selectedBottleIndex === bottleIndex) {
+    return state;
+  }
+  return {
+    ...state,
+    selectedBottleIndex: bottleIndex,
+  };
+}
+
+export function applyMove(
+  state: WaterSortState,
+  fromIndex: number,
+  toIndex: number,
+): ApplyMoveResult {
+  if (state.isCompleted) {
+    return {
+      state,
+      valid: false,
+      reason: 'completed',
+      move: null,
+    };
+  }
+
+  const validation = canPour(state.bottles, fromIndex, toIndex, state.capacity);
+  if (!validation.valid || !validation.color || validation.amount <= 0) {
+    return {
+      state,
+      valid: false,
+      reason: validation.reason,
+      move: null,
+    };
+  }
+
+  const move: WaterSortMove = {
+    fromIndex,
+    toIndex,
+    color: validation.color,
+    amount: validation.amount,
+  };
+
+  const nextBottles = cloneBottles(state.bottles);
+  const source = nextBottles[fromIndex];
+  const destination = nextBottles[toIndex];
+
+  for (let i = 0; i < validation.amount; i += 1) {
+    const unit = source.pop();
+    if (unit) {
+      destination.push(unit);
+    }
+  }
+
+  const nextHistory: WaterSortHistoryEntry[] = [
+    ...state.history,
+    {
+      bottles: cloneBottles(state.bottles),
+      moves: state.moves,
+      lastMove: state.lastMove,
+    },
+  ];
+
+  return {
+    valid: true,
+    move,
+    state: {
+      ...state,
+      bottles: nextBottles,
+      selectedBottleIndex: null,
+      moves: state.moves + 1,
+      history: nextHistory,
+      isCompleted: isLevelVictory(nextBottles, state.capacity),
+      lastMove: move,
+    },
+  };
+}
+
+export function tapBottle(
+  state: WaterSortState,
+  bottleIndex: number,
+): TapBottleResult {
+  if (state.isCompleted) {
+    return {
+      state,
+      outcome: 'ignored_completed',
+      move: null,
+      reason: 'completed',
+    };
+  }
+
+  if (bottleIndex < 0 || bottleIndex >= state.bottles.length) {
+    return {
+      state,
+      outcome: 'invalid_pour',
+      move: null,
+      reason: 'invalid_index',
+    };
+  }
+
+  if (state.selectedBottleIndex === null) {
+    if (state.bottles[bottleIndex].length === 0) {
+      return {
+        state,
+        outcome: 'invalid_pour',
+        move: null,
+        reason: 'empty_source',
+      };
+    }
+    return {
+      state: {
+        ...state,
+        selectedBottleIndex: bottleIndex,
+      },
+      outcome: 'selected',
+      move: null,
+    };
+  }
+
+  if (state.selectedBottleIndex === bottleIndex) {
+    return {
+      state: {
+        ...state,
+        selectedBottleIndex: null,
+      },
+      outcome: 'deselected',
+      move: null,
+    };
+  }
+
+  const moveResult = applyMove(state, state.selectedBottleIndex, bottleIndex);
+  if (moveResult.valid && moveResult.move) {
+    return {
+      state: moveResult.state,
+      outcome: 'poured',
+      move: moveResult.move,
+    };
+  }
+
+  return {
+    state: {
+      ...state,
+      selectedBottleIndex: null,
+    },
+    outcome: 'invalid_pour',
+    move: null,
+    reason: moveResult.reason,
+  };
+}
+
+export function undoMove(state: WaterSortState): {
+  state: WaterSortState;
+  undone: boolean;
+} {
+  if (state.isCompleted || state.history.length === 0) {
+    return { state, undone: false };
+  }
+
+  const previous = state.history[state.history.length - 1];
+  return {
+    undone: true,
+    state: {
+      ...state,
+      bottles: cloneBottles(previous.bottles),
+      moves: previous.moves,
+      history: state.history.slice(0, -1),
+      selectedBottleIndex: null,
+      isCompleted: false,
+      lastMove: previous.lastMove,
+    },
+  };
+}
+
+export function restartLevel(state: WaterSortState): WaterSortState {
+  const freshBottles = cloneBottles(state.initialBottles);
+  return {
+    ...state,
+    bottles: freshBottles,
+    selectedBottleIndex: null,
+    moves: 0,
+    history: [],
+    isCompleted: isLevelVictory(freshBottles, state.capacity),
+    lastMove: null,
+  };
+}
+
+function isSingleColorBottle(bottle: readonly PuzzleColorId[]): boolean {
+  if (bottle.length === 0) return false;
+  return bottle.every((c) => c === bottle[0]);
+}
+
+function encodeBottlesKey(bottles: readonly (readonly PuzzleColorId[])[]): string {
+  // Canonicalize bottle order so symmetric empty/swapped states don't explode BFS
+  return bottles.map((b) => b.join(',')).sort().join('|');
+}
+
+/**
+ * Finds the first move along a shortest solution path using bounded BFS.
+ * Falls back to a valid non-trivial move if the search budget is exceeded.
+ */
+export function findSuggestedMove(
+  state: WaterSortState,
+  maxVisitedStates: number = 4000,
+): WaterSortMove | null {
+  if (state.isCompleted) return null;
+
+  const startBottles = cloneBottles(state.bottles);
+  const capacity = state.capacity;
+
+  interface QueueNode {
+    bottles: WaterSortBottle[];
+    firstMove: WaterSortMove | null;
+  }
+
+  const visited = new Set<string>([encodeBottlesKey(startBottles)]);
+  const queue: QueueNode[] = [{ bottles: startBottles, firstMove: null }];
+  let cursor = 0;
+
+  while (cursor < queue.length && visited.size < maxVisitedStates) {
+    const current = queue[cursor++];
+    const n = current.bottles.length;
+    let usedEmptyDest = false;
+
+    for (let from = 0; from < n; from += 1) {
+      const src = current.bottles[from];
+      if (src.length === 0 || isBottleCompleted(src, capacity)) continue;
+
+      for (let to = 0; to < n; to += 1) {
+        if (from === to) continue;
+        const dst = current.bottles[to];
+
+        // Avoid redundant pure-monochrome transfer into an empty bottle
+        if (dst.length === 0) {
+          if (isSingleColorBottle(src)) continue;
+          if (usedEmptyDest && current.firstMove !== null) continue;
+        }
+
+        const check = canPour(current.bottles, from, to, capacity);
+        if (!check.valid || !check.color || check.amount <= 0) continue;
+
+        if (dst.length === 0) {
+          usedEmptyDest = true;
+        }
+
+        const nextBottles = cloneBottles(current.bottles);
+        for (let k = 0; k < check.amount; k += 1) {
+          const popped = nextBottles[from].pop();
+          if (popped) nextBottles[to].push(popped);
+        }
+
+        const move: WaterSortMove = {
+          fromIndex: from,
+          toIndex: to,
+          color: check.color,
+          amount: check.amount,
+        };
+        const firstMove = current.firstMove ?? move;
+
+        if (isLevelVictory(nextBottles, capacity)) {
+          return firstMove;
+        }
+
+        const key = encodeBottlesKey(nextBottles);
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push({ bottles: nextBottles, firstMove });
+        }
+      }
+    }
+  }
+
+  // Fallback: return any valid move that does not shuffle a pure-color stack into an empty bottle
+  for (let from = 0; from < state.bottles.length; from += 1) {
+    const src = state.bottles[from];
+    if (src.length === 0 || isBottleCompleted(src, capacity)) continue;
+    for (let to = 0; to < state.bottles.length; to += 1) {
+      if (from === to) continue;
+      const dst = state.bottles[to];
+      if (dst.length === 0 && isSingleColorBottle(src)) continue;
+      const check = canPour(state.bottles, from, to, capacity);
+      if (check.valid && check.color) {
+        return {
+          fromIndex: from,
+          toIndex: to,
+          color: check.color,
+          amount: check.amount,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function formatInvalidPourMessage(reason?: InvalidPourReason): string {
+  switch (reason) {
+    case 'empty_source':
+      return 'Pick a bottle with liquid first.';
+    case 'destination_full':
+      return 'That bottle is already full.';
+    case 'color_mismatch':
+      return 'Top liquid colours must match to pour.';
+    case 'completed':
+      return 'Level already completed.';
+    case 'same_bottle':
+      return 'Bottle deselected.';
+    default:
+      return 'Cannot pour into that bottle.';
+  }
+}

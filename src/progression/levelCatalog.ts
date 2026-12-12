@@ -6,25 +6,16 @@ import type {
   ModeProgressionState,
   SeededLevelDefinition,
 } from '../types/level';
+import { CURATED_WATER_SORT_LEVELS } from './waterSortLevels';
 
 export const TOTAL_WATER_LEVELS = 500;
 export const TOTAL_BALL_LEVELS = 500;
 export const CONTAINER_CAPACITY = 4;
 
 /**
- * Curated Level 1 preview layouts for M1 visual board rendering.
- * These are valid, solvable sample arrangements used solely to showcase the
- * bottle and tube aesthetics prior to M2/M3 engine activation and M4 generation.
+ * Curated Level 1 preview layout for Ball Sort (M1 visual board rendering).
+ * Ball Sort gameplay engine and level generation arrive in M3/M4.
  */
-const WATER_LEVEL_1_PREVIEW: PuzzleColorId[][] = [
-  ['crimson', 'azure', 'amber', 'emerald'],
-  ['emerald', 'crimson', 'azure', 'amber'],
-  ['amber', 'emerald', 'crimson', 'azure'],
-  ['azure', 'amber', 'emerald', 'crimson'],
-  [],
-  [],
-];
-
 const BALL_LEVEL_1_PREVIEW: PuzzleColorId[][] = [
   ['violet', 'teal', 'gold', 'coral'],
   ['coral', 'violet', 'teal', 'gold'],
@@ -78,15 +69,26 @@ export function getSeededLevelDefinition(
     master: 12,
   };
 
-  const colorCount = colorCountByDifficulty[difficulty];
+  let colorCount = colorCountByDifficulty[difficulty];
   const emptyContainerCount = 2;
-  const containerCount = colorCount + emptyContainerCount;
-  const parMoves = colorCount * 4 + (difficulty === 'beginner' ? 2 : 6);
+  let containerCount = colorCount + emptyContainerCount;
 
   let previewContainers: PuzzleColorId[][] | undefined;
-  if (clampedLevel === 1) {
-    previewContainers = mode === 'water' ? WATER_LEVEL_1_PREVIEW : BALL_LEVEL_1_PREVIEW;
+  let hasPlayableConfiguration = false;
+
+  if (mode === 'water') {
+    const curated = CURATED_WATER_SORT_LEVELS[clampedLevel];
+    if (curated) {
+      previewContainers = curated.map((bottle) => [...bottle]);
+      containerCount = curated.length;
+      colorCount = Math.max(1, curated.filter((b) => b.length > 0).length);
+      hasPlayableConfiguration = true;
+    }
+  } else if (clampedLevel === 1) {
+    previewContainers = BALL_LEVEL_1_PREVIEW.map((tube) => [...tube]);
   }
+
+  const parMoves = colorCount * 4 + (difficulty === 'beginner' ? 2 : 6);
 
   return {
     mode,
@@ -98,6 +100,7 @@ export function getSeededLevelDefinition(
     emptyContainerCount,
     capacity: CONTAINER_CAPACITY,
     parMoves,
+    hasPlayableConfiguration,
     previewContainers,
   };
 }

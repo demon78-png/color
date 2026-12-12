@@ -1,0 +1,221 @@
+M2 — WATER SORT GAMEPLAY IMPLEMENTATION
+
+You are continuing development of my existing Color Sorting Game project.
+
+1. CRITICAL PROJECT RULES
+
+Before making any changes:
+
+1. Inspect the entire existing project and understand its architecture.
+2. Review the existing M1 implementation.
+3. Identify the current Water Sort screen, navigation, level data, progression, save system and reusable components.
+4. Preserve the existing React + TypeScript + Vite architecture.
+5. Do NOT rebuild the project from scratch.
+6. Do NOT delete or replace working M1 features.
+7. Do NOT break Ball Sort screens or navigation.
+8. Do NOT introduce unnecessary dependencies.
+9. Preserve existing save compatibility.
+10. Make changes incrementally and report which files were modified.
+
+Implement M2 only. Do not begin M3.
+
+2. M2 OBJECTIVE
+
+Transform the existing Water Sort preview screen into a fully playable Water Sort game.
+
+Players must be able to select bottles and pour coloured liquid between them according to standard Water Sort rules.
+
+3. CORE GAME RULES
+
+Implement these rules:
+
+- Each bottle has a fixed capacity.
+- A bottle contains zero or more coloured liquid units.
+- A player can pour only into an empty bottle or a bottle whose top liquid colour matches the source bottle's top colour.
+- The destination must have enough available space.
+- Only the top connected group of the same colour can be poured.
+- Invalid moves must not modify the game state.
+- Players win when every non-empty bottle contains only one colour and all remaining bottles are empty.
+- Prevent moves after level completion.
+
+Use a consistent internal representation for bottle contents. Clearly document whether the first or last array element represents the top liquid.
+
+4. GAME CONTROLS
+
+Implement:
+
+- Tap a bottle to select it.
+- Tap another bottle to attempt a pour.
+- Tap the selected bottle again to deselect it.
+- Select a different source bottle to change selection.
+- Undo the previous valid move.
+- Restart the current level.
+- Return to level selection.
+- Display the current move count.
+- Display the current level number.
+
+Ensure all controls work on mobile touchscreens and desktop mouse input.
+
+5. WATER SORT ENGINE
+
+Create a reusable and testable game engine.
+
+Separate game logic from React UI components.
+
+Implement functions for:
+
+- Validating a move.
+- Calculating the amount of liquid to pour.
+- Applying a move.
+- Detecting completed bottles.
+- Detecting level victory.
+- Creating an initial level state.
+- Undoing the previous move.
+- Restarting a level.
+
+Use immutable state updates and strict TypeScript types.
+
+6. UNDO AND RESTART
+
+Undo:
+
+- Restore the exact previous bottle configuration.
+- Restore the appropriate move count.
+- Support multiple consecutive undo operations.
+- Prevent undo when no previous move exists.
+
+Restart:
+
+- Restore the original level configuration.
+- Reset move count.
+- Clear undo history.
+- Clear the selected bottle.
+- Ask for confirmation if appropriate.
+
+7. LEVEL INTEGRATION
+
+Use the existing Water Sort level catalog from M1.
+
+Requirements:
+
+- Keep the existing 500+ Water Sort level target.
+- Do not replace the catalog unnecessarily.
+- Load the selected level's bottle configuration.
+- Preserve level unlock progression.
+- Completing a level must unlock the next level.
+- Save completion status and best move count where supported.
+- Do not mark a level complete before victory is verified.
+
+Do not generate fake level completion records.
+
+If the existing level catalog does not contain actual playable bottle configurations, report this clearly and implement a compatible level-data structure without pretending that all levels are ready.
+
+8. GAMEPLAY UI
+
+Use the existing M1 visual design.
+
+Improve the Water Sort screen with:
+
+- Clearly visible bottles.
+- Distinct liquid colours.
+- Smooth pouring animations.
+- Bottle selection highlighting.
+- Move counter.
+- Undo button.
+- Restart button.
+- Level indicator.
+- Victory screen or completion overlay.
+- Next Level button.
+- Responsive mobile and desktop layouts.
+
+Keep animations smooth and lightweight.
+
+Respect reduced-motion preferences.
+
+Do not redesign the entire application.
+
+9. SAVE SYSTEM
+
+Integrate with the existing save system.
+
+Save:
+
+- Current Water Sort level.
+- Unlocked Water Sort levels.
+- Completed levels.
+- Best move count.
+- Any other existing progression fields required by the project.
+
+Avoid overwriting Ball Sort progression or unrelated player data.
+
+Maintain compatibility with existing M1 saves.
+
+10. AUTOMATED TESTS
+
+Create or update tests covering:
+
+1. Valid pouring into an empty bottle.
+2. Valid pouring into a matching-colour bottle.
+3. Invalid pouring into a different-colour bottle.
+4. Invalid pouring into a full bottle.
+5. Pouring the correct connected top group.
+6. Correct bottle capacity enforcement.
+7. Empty source bottle handling.
+8. Undo restoring the previous state.
+9. Multiple consecutive undo operations.
+10. Restart restoring the original level.
+11. Correct victory detection.
+12. Victory not being triggered prematurely.
+13. Move counter correctness.
+14. Level completion and progression.
+15. Existing save compatibility.
+16. No regression to Ball Sort navigation.
+
+11. QUALITY ASSURANCE
+
+Run the available project checks:
+
+- npm test
+- npm run lint
+- npm run build
+
+Fix errors introduced by M2.
+
+Do not claim tests passed unless they actually ran successfully.
+
+Check for:
+
+- TypeScript errors.
+- Broken imports.
+- Console errors.
+- Incorrect game rules.
+- Touch interaction problems.
+- Desktop interaction problems.
+- Save corruption.
+- Regression in existing M1 screens.
+
+12. FINAL REPORT
+
+When implementation is finished, provide:
+
+1. Summary of M2 changes.
+2. Files created.
+3. Files modified.
+4. Water Sort features completed.
+5. Tests executed and their actual results.
+6. Any remaining bugs.
+7. Whether all existing M1 features remain functional.
+8. Whether all 500+ Water Sort levels have actual playable configurations or only level metadata.
+
+13. STOP CONDITION
+
+STOP after completing M2.
+
+Do not implement Ball Sort gameplay.
+Do not begin M3.
+Do not add advertising SDKs.
+Do not add real-money purchases.
+Do not introduce backend services.
+Do not publish or deploy the application.
+
+Wait for my approval before proceeding to M3.
