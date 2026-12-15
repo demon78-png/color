@@ -1,5 +1,6 @@
 import React from 'react';
-import { ArrowRight, Coins, Grid3X3, Home, RotateCcw, Star, Trophy } from 'lucide-react';
+import { ArrowRight, Award, Coins, Grid3X3, Home, RotateCcw, Star, Trophy } from 'lucide-react';
+import type { AchievementDefinition } from '../../achievements/achievementDefinitions';
 import type { LevelStarRating } from '../../types/level';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
@@ -16,10 +17,12 @@ interface BallSortVictoryModalProps {
   coinsAwarded: number;
   firstClearCoinsAwarded?: number;
   starBonusCoinsAwarded?: number;
+  newlyUnlockedAchievements?: AchievementDefinition[];
   onNextLevel: () => void;
   onReplay: () => void;
   onOpenLevelSelect: () => void;
   onReturnMainMenu: () => void;
+  onDismiss?: () => void;
 }
 
 export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
@@ -34,17 +37,19 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   coinsAwarded,
   firstClearCoinsAwarded = 0,
   starBonusCoinsAwarded = 0,
+  newlyUnlockedAchievements = [],
   onNextLevel,
   onReplay,
   onOpenLevelSelect,
   onReturnMainMenu,
+  onDismiss,
 }) => {
   return (
     <ModalDialog
       open={open}
       title={`Level ${levelNumber} Complete`}
       subtitle="Every tube sorted cleanly"
-      onClose={onReplay}
+      onClose={onDismiss ?? onReplay}
     >
       <div className="space-y-5" data-testid="ball-victory-modal">
         {/* Trophy & Animated Star Reveal */}
@@ -83,6 +88,21 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
                   : firstClearCoinsAwarded > 0
                     ? ' (First Clear)'
                     : ' (Star Bonus)'}
+              </span>
+            </div>
+          )}
+
+          {newlyUnlockedAchievements.length > 0 && (
+            <div
+              data-testid="ball-victory-achievements-unlocked"
+              className="w-full rounded-2xl bg-purple-500/15 border border-purple-300/35 px-3.5 py-2.5 flex items-center justify-center gap-2 text-xs text-purple-100"
+            >
+              <Award className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                Achievement Unlocked:{' '}
+                <strong className="font-semibold text-white">
+                  {newlyUnlockedAchievements.map((a) => a.title).join(', ')}
+                </strong>
               </span>
             </div>
           )}

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  completeBallSortLevel,
+  completeWaterSortLevel,
   createDefaultPlayerProfile,
   selectModeLevel,
   setActiveGameMode,
@@ -31,4 +33,28 @@ test('updates settings, display name, active mode, and clamps unlocked level sel
   // Cannot jump past highestUnlockedLevel (which is 1 initially)
   profile = selectModeLevel(profile, 'ball', 99);
   assert.equal(profile.progression.ball.currentLevel, 1);
+});
+
+test('reports newly unlocked achievements once on first Water and Ball Sort completions without altering rewards', () => {
+  const startProfile = createDefaultPlayerProfile('2026-12-15T00:00:00.000Z');
+
+  const waterFirst = completeWaterSortLevel(startProfile, 1, 5, 5, '2026-12-15T00:01:00.000Z');
+  assert.equal(waterFirst.coinsAwarded, 35);
+  assert.equal(waterFirst.firstClearCoinsAwarded, 25);
+  assert.equal(waterFirst.starBonusCoinsAwarded, 10);
+  assert.deepEqual(
+    waterFirst.newlyUnlockedAchievements?.map((a) => a.id),
+    ['first_pour'],
+  );
+
+  const waterReplay = completeWaterSortLevel(waterFirst.profile, 1, 5, 5, '2026-12-15T00:02:00.000Z');
+  assert.equal(waterReplay.coinsAwarded, 0);
+  assert.deepEqual(waterReplay.newlyUnlockedAchievements, []);
+
+  const ballFirst = completeBallSortLevel(waterReplay.profile, 1, 5, 5, '2026-12-15T00:03:00.000Z');
+  assert.equal(ballFirst.coinsAwarded, 35);
+  assert.deepEqual(
+    ballFirst.newlyUnlockedAchievements?.map((a) => a.id),
+    ['first_drop'],
+  );
 });

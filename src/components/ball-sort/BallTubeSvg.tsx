@@ -1,5 +1,5 @@
-import React, { useId } from 'react';
-import { Check } from 'lucide-react';
+import React, { memo, useId } from 'react';
+import { AlertCircle, Check } from 'lucide-react';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface BallTubeSvgProps {
@@ -12,6 +12,7 @@ interface BallTubeSvgProps {
   disabled?: boolean;
   isSelected?: boolean;
   isCompleted?: boolean;
+  justCompleted?: boolean;
   isMoveTarget?: boolean;
   isInvalidTarget?: boolean;
   isHinted?: boolean;
@@ -24,7 +25,7 @@ interface BallTubeSvgProps {
  * Renders a transparent vertical glass tube containing glossy 3D-shaded spheres.
  * Balls are ordered bottom-to-top: index 0 sits at the base of the tube.
  */
-export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
+const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
   balls,
   capacity = 4,
   tubeIndex,
@@ -34,6 +35,7 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
   disabled = false,
   isSelected = false,
   isCompleted = false,
+  justCompleted = false,
   isMoveTarget = false,
   isInvalidTarget = false,
   isHinted = false,
@@ -250,6 +252,8 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[74px] sm:w-[90px]'
       } ${motionClass} ${isSelected ? (reducedMotion ? '-translate-y-1' : '-translate-y-2') : ''} ${stateRingClass} ${
+        justCompleted && !reducedMotion ? 'animate-container-complete' : ''
+      } ${
         disabled
           ? 'cursor-default'
           : 'cursor-pointer hover:bg-white/[0.06] active:scale-[0.97]'
@@ -267,9 +271,19 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
           {hintRole === 'from' ? 'Lift' : 'Drop'}
         </span>
       )}
+      {isInvalidTarget && (
+        <span
+          className="absolute -top-2 left-0.5 z-20 w-6 h-6 rounded-full bg-rose-500 text-white shadow-md border border-rose-200/80 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <AlertCircle className="w-3.5 h-3.5 stroke-[2.5]" />
+        </span>
+      )}
       {isCompleted && (
         <span
-          className="absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center"
+          className={`absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center ${
+            justCompleted && !reducedMotion ? 'animate-star-pop' : ''
+          }`}
           aria-hidden="true"
         >
           <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -279,3 +293,5 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
     </button>
   );
 };
+
+export const BallTubeSvg = memo(BallTubeSvgBase);

@@ -8,6 +8,7 @@ interface BallSortBoardPreviewProps {
   showColorSymbols: boolean;
   selectedIndex?: number | null;
   completedIndices?: boolean[];
+  justCompletedIndex?: number | null;
   movedToIndex?: number | null;
   invalidTubeIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
@@ -22,6 +23,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
   showColorSymbols,
   selectedIndex = null,
   completedIndices,
+  justCompletedIndex = null,
   movedToIndex = null,
   invalidTubeIndex = null,
   hintMove = null,
@@ -61,6 +63,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
             disabled={disabled}
             isSelected={selectedIndex === idx}
             isCompleted={Boolean(completedIndices?.[idx])}
+            justCompleted={justCompletedIndex === idx}
             isMoveTarget={movedToIndex === idx}
             isInvalidTarget={invalidTubeIndex === idx}
             isHinted={hintRole !== null}

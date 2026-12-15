@@ -4,6 +4,10 @@ import { soundService } from '../audio/soundService';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import {
+  filterPagedLevelNumbers,
+  type LevelListFilter,
+} from '../game/shared/gameplayPolish';
+import {
   getDifficultyForLevel,
   getLevelProgress,
   getModeSummaryStats,
@@ -38,6 +42,12 @@ const DIFFICULTY_RANGES: Array<{
   { id: 'master', label: 'Master (431–500)', startLevel: 431 },
 ];
 
+const LEVEL_FILTER_OPTIONS: Array<{ id: LevelListFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'remaining', label: 'Remaining' },
+  { id: 'three_star', label: '3★' },
+];
+
 export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   profile,
   initialMode,
@@ -45,6 +55,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   onSelectLevel,
 }) => {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
+  const [levelFilter, setLevelFilter] = useState<LevelListFilter>('all');
   const [pageIndex, setPageIndex] = useState(() =>
     Math.floor((profile.progression[initialMode].currentLevel - 1) / LEVELS_PER_PAGE),
   );
@@ -61,6 +72,11 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   const levelNumbers = Array.from(
     { length: pageEnd - pageStart + 1 },
     (_, i) => pageStart + i,
+  );
+  const displayedLevelNumbers = filterPagedLevelNumbers(
+    levelNumbers,
+    progression,
+    levelFilter,
   );
   const currentOnThisPage =
     progression.currentLevel >= pageStart && progression.currentLevel <= pageEnd;
@@ -97,7 +113,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               <button
                 type="button"
                 onClick={() => handleModeSwitch('water')}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                   selectedMode === 'water'
                     ? 'btn-glossy-cyan text-white'
                     : 'text-slate-300 hover:text-white'
@@ -108,7 +124,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               <button
                 type="button"
                 onClick={() => handleModeSwitch('ball')}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[36px] px-4 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300 ${
                   selectedMode === 'ball'
                     ? 'btn-glossy-violet text-white'
                     : 'text-slate-300 hover:text-white'
@@ -137,7 +153,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                   key={range.id}
                   type="button"
                   onClick={() => jumpToLevel(range.startLevel)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer inline-flex items-center ${
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                     isInRange
                       ? 'bg-indigo-500/25 border-indigo-400/50 text-white'
                       : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
@@ -152,7 +168,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               <button
                 type="button"
                 onClick={() => jumpToLevel(progression.currentLevel)}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 Current: Level {progression.currentLevel}
               </button>
@@ -162,7 +178,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
 
         {/* Paged 500-Level Grid */}
         <GlassPanel className="p-4 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold text-white">
                 Levels <span className="font-mono-num">{pageStart}–{pageEnd}</span>
@@ -174,104 +190,160 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  soundService.play('tap');
-                  setPageIndex((p) => Math.max(0, p - 1));
-                }}
-                disabled={pageIndex === 0}
-                aria-label="Previous 50 levels"
-                className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
+              <div
+                className="inline-flex p-1 rounded-xl bg-white/6 border border-white/10"
+                role="group"
+                aria-label="Filter levels"
               >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <span className="font-mono-num text-xs sm:text-sm text-slate-200 px-1">
-                {pageIndex + 1} / {totalPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  soundService.play('tap');
-                  setPageIndex((p) => Math.min(totalPages - 1, p + 1));
-                }}
-                disabled={pageIndex >= totalPages - 1}
-                aria-label="Next 50 levels"
-                className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
+                {LEVEL_FILTER_OPTIONS.map((option) => {
+                  const active = levelFilter === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      data-testid={`level-filter-${option.id}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        soundService.play('tap');
+                        setLevelFilter(option.id);
+                      }}
+                      className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                        active
+                          ? 'bg-indigo-500/35 text-white border border-indigo-400/45'
+                          : 'text-slate-300 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundService.play('tap');
+                    setPageIndex((p) => Math.max(0, p - 1));
+                  }}
+                  disabled={pageIndex === 0}
+                  aria-label="Previous 50 levels"
+                  className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+                <span className="font-mono-num text-xs sm:text-sm text-slate-200 px-1">
+                  {pageIndex + 1} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundService.play('tap');
+                    setPageIndex((p) => Math.min(totalPages - 1, p + 1));
+                  }}
+                  disabled={pageIndex >= totalPages - 1}
+                  aria-label="Next 50 levels"
+                  className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3">
-            {levelNumbers.map((num) => {
-              const record = getLevelProgress(progression, num);
-              const difficulty = getDifficultyForLevel(num);
-              const playable = isLevelPlayable(selectedMode, num);
-              const canEnter = record.unlocked && playable;
-              const isCurrent = num === progression.currentLevel && canEnter;
+          {displayedLevelNumbers.length === 0 ? (
+            <div
+              className="py-10 px-4 text-center space-y-3 rounded-2xl bg-white/[0.03] border border-white/10"
+              data-testid="level-filter-empty"
+            >
+              <p className="text-sm text-slate-300">
+                No levels on this page match the{' '}
+                <span className="font-semibold text-white">
+                  {LEVEL_FILTER_OPTIONS.find((opt) => opt.id === levelFilter)?.label}
+                </span>{' '}
+                filter.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  soundService.play('tap');
+                  setLevelFilter('all');
+                }}
+                className="min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/25 border border-indigo-400/50 text-white hover:bg-indigo-500/35 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                Show All Levels
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3">
+              {displayedLevelNumbers.map((num) => {
+                const record = getLevelProgress(progression, num);
+                const difficulty = getDifficultyForLevel(num);
+                const playable = isLevelPlayable(selectedMode, num);
+                const canEnter = record.unlocked && playable;
+                const isCurrent = num === progression.currentLevel && canEnter;
 
-              return (
-                <button
-                  key={num}
-                  type="button"
-                  disabled={!canEnter}
-                  onClick={() => {
-                    if (canEnter) {
-                      soundService.play('tap');
-                      onSelectLevel(selectedMode, num);
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    disabled={!canEnter}
+                    onClick={() => {
+                      if (canEnter) {
+                        soundService.play('tap');
+                        onSelectLevel(selectedMode, num);
+                      }
+                    }}
+                    aria-label={
+                      !playable
+                        ? `${modeDisplayName} Level ${num}, unavailable`
+                        : record.unlocked
+                          ? `${modeDisplayName} Level ${num}, ${formatDifficultyLabel(difficulty)}, ${isCurrent ? 'current level, ' : ''}unlocked`
+                          : `Level ${num}, locked`
                     }
-                  }}
-                  aria-label={
-                    !playable
-                      ? `${modeDisplayName} Level ${num}, unavailable`
-                      : record.unlocked
-                        ? `${modeDisplayName} Level ${num}, ${formatDifficultyLabel(difficulty)}, ${isCurrent ? 'current level, ' : ''}unlocked`
-                        : `Level ${num}, locked`
-                  }
-                  className={`relative min-h-[70px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                    isCurrent
-                      ? selectedMode === 'water'
-                        ? 'bg-sky-500/28 hover:bg-sky-500/38 border-sky-300/75 text-white ring-1 ring-sky-300/50 shadow-[0_0_18px_rgba(56,189,248,0.28)] active:scale-[0.97] cursor-pointer'
-                        : 'bg-purple-500/28 hover:bg-purple-500/38 border-purple-300/75 text-white ring-1 ring-purple-300/50 shadow-[0_0_18px_rgba(192,132,252,0.28)] active:scale-[0.97] cursor-pointer'
-                      : canEnter
-                        ? 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/40 text-white active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                        : !playable
-                          ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
-                          : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
-                  }`}
-                >
-                  <span className="font-mono-num text-sm sm:text-base font-bold">
-                    {num}
-                  </span>
-
-                  {canEnter ? (
-                    <div className="flex items-center gap-0.5" aria-hidden="true">
-                      {[1, 2, 3].map((s) => (
-                        <Star
-                          key={s}
-                          className={`w-3 h-3 ${
-                            s <= record.stars
-                              ? 'text-amber-300 fill-amber-300'
-                              : 'text-slate-400/40'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  ) : !playable ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300/75">
-                      <Clock className="w-3 h-3" aria-hidden="true" />
-                      <span>Soon</span>
+                    className={`relative min-h-[70px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                      isCurrent
+                        ? selectedMode === 'water'
+                          ? 'bg-sky-500/28 hover:bg-sky-500/38 border-sky-300/75 text-white ring-1 ring-sky-300/50 shadow-[0_0_18px_rgba(56,189,248,0.28)] active:scale-[0.97] cursor-pointer'
+                          : 'bg-purple-500/28 hover:bg-purple-500/38 border-purple-300/75 text-white ring-1 ring-purple-300/50 shadow-[0_0_18px_rgba(192,132,252,0.28)] active:scale-[0.97] cursor-pointer'
+                        : canEnter
+                          ? 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/40 text-white active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                          : !playable
+                            ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
+                            : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="font-mono-num text-sm sm:text-base font-bold">
+                      {num}
                     </span>
-                  ) : (
-                    <Lock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+
+                    {canEnter ? (
+                      <div className="flex items-center gap-0.5" aria-hidden="true">
+                        {[1, 2, 3].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3 h-3 ${
+                              s <= record.stars
+                                ? 'text-amber-300 fill-amber-300'
+                                : 'text-slate-400/40'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    ) : !playable ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium text-sky-300/75">
+                        <Clock className="w-3 h-3" aria-hidden="true" />
+                        <span>Soon</span>
+                      </span>
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </GlassPanel>
       </main>
     </div>

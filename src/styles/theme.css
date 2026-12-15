@@ -225,6 +225,22 @@
   animation: ball-drop-in 240ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
+@keyframes container-complete-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.06) translateY(-3px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-container-complete {
+  animation: container-complete-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {

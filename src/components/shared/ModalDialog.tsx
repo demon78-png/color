@@ -1,4 +1,4 @@
-import React, { useEffect, useId } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { soundService } from '../../audio/soundService';
 
@@ -18,16 +18,32 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   children,
 }) => {
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+
+    const focusTimer = window.setTimeout(() => {
+      panelRef.current?.focus({ preventScroll: true });
+    }, 0);
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.stopPropagation();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus({ preventScroll: true });
+      }
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -38,8 +54,17 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="w-full max-w-md glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="w-full max-w-md glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto focus:outline-none"
+      >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div className="min-w-0">
             <h2 id={titleId} className="font-display text-2xl font-bold text-white leading-tight">

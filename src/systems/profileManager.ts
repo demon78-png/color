@@ -1,4 +1,8 @@
-import { createInitialAchievementsMap } from '../achievements/achievementDefinitions';
+import {
+  ACHIEVEMENT_DEFINITIONS,
+  createInitialAchievementsMap,
+  type AchievementDefinition,
+} from '../achievements/achievementDefinitions';
 import {
   createInitialBoosterInventory,
   createInitialDailyRewardsState,
@@ -144,6 +148,7 @@ export interface WaterSortCompletionOutcome {
   starBonusCoinsAwarded: number;
   isNewBestMoves: boolean;
   previousBestMoves: number | null;
+  newlyUnlockedAchievements?: AchievementDefinition[];
 }
 
 export type LevelCompletionOutcome = WaterSortCompletionOutcome;
@@ -281,6 +286,12 @@ function completeModeLevel(
     }
   }
 
+  const newlyUnlockedAchievements = ACHIEVEMENT_DEFINITIONS.filter((def) => {
+    const wasUnlocked = Boolean(profile.achievements[def.id]?.unlocked);
+    const isNowUnlocked = Boolean(updatedProfile.achievements[def.id]?.unlocked);
+    return !wasUnlocked && isNowUnlocked;
+  });
+
   const coinsAwarded = firstClearCoinsAwarded + starBonusCoinsAwarded;
 
   return {
@@ -290,6 +301,7 @@ function completeModeLevel(
     starBonusCoinsAwarded,
     isNewBestMoves,
     previousBestMoves: prevRecord.bestMoves,
+    newlyUnlockedAchievements,
     profile: updatedProfile,
   };
 }

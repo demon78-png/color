@@ -36,6 +36,7 @@ import {
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
+import { getLiveStarPace, parseGameplayShortcut } from '../game/shared/gameplayPolish';
 import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { WaterSortCompletionOutcome } from '../systems/profileManager';
@@ -128,14 +129,18 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   );
   const [pouringMove, setPouringMove] = useState<ActivePourAnimation | null>(null);
   const [invalidBottleIndex, setInvalidBottleIndex] = useState<number | null>(null);
+  const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(
     null,
   );
 
   const pourTimerRef = useRef<number | null>(null);
   const invalidTimerRef = useRef<number | null>(null);
+  const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const recordedWinForRunRef = useRef<boolean>(false);
+  const gameStateRef = useRef<WaterSortState>(gameState);
+  gameStateRef.current = gameState;
 
   const reducedMotion = profile.settings.reducedMotion;
 
@@ -147,6 +152,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     if (invalidTimerRef.current !== null) {
       window.clearTimeout(invalidTimerRef.current);
       invalidTimerRef.current = null;
+    }
+    if (completeTimerRef.current !== null) {
+      window.clearTimeout(completeTimerRef.current);
+      completeTimerRef.current = null;
     }
     if (victoryTimerRef.current !== null) {
       window.clearTimeout(victoryTimerRef.current);
@@ -172,6 +181,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setActiveLevelNumber(safeLevel);
       setPouringMove(null);
       setInvalidBottleIndex(null);
+      setJustCompletedIndex(null);
       setHintMove(null);
       setVictoryOpen(false);
       setVictoryOutcome(null);
@@ -248,115 +258,132 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     [gameState.bottles, gameState.capacity],
   );
 
-  const handleBottleTap = (bottleIndex: number) => {
-    if (!isPlayableBoard || gameState.isCompleted || paused) {
-      return;
-    }
-
-    setHintMove(null);
-    const result = tapBottle(gameState, bottleIndex);
-
-    if (result.outcome === 'selected') {
-      soundService.play('select');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-      setStatusNote(
-        `Bottle ${bottleIndex + 1} selected · Tap a matching or empty bottle to pour, or tap again to deselect.`,
-      );
-      return;
-    }
-
-    if (result.outcome === 'switched_selection') {
-      soundService.play('select');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-      setStatusNote(
-        `Switched selection to Bottle ${bottleIndex + 1} · Tap a matching or empty bottle to pour.`,
-      );
-      return;
-    }
-
-    if (result.outcome === 'deselected') {
-      soundService.play('deselect');
-      setGameState(result.state);
-      setStatusNote('Selection cleared · Choose any bottle to pour.');
-      return;
-    }
-
-    if (result.outcome === 'invalid_pour') {
-      soundService.play('invalid');
-      soundService.pulseHaptic('error');
-      setGameState(result.state);
-      setInvalidBottleIndex(bottleIndex);
-      if (invalidTimerRef.current !== null) {
-        window.clearTimeout(invalidTimerRef.current);
-      }
-      invalidTimerRef.current = window.setTimeout(() => {
-        setInvalidBottleIndex(null);
-      }, reducedMotion ? 80 : 280);
-      setStatusNote(formatInvalidPourMessage(result.reason));
-      return;
-    }
-
-    if (result.outcome === 'poured' && result.move) {
-      const move = result.move;
-      soundService.play('pour');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-
-      if (!reducedMotion) {
-        setPouringMove({
-          fromIndex: move.fromIndex,
-          toIndex: move.toIndex,
-          color: move.color,
-        });
-        if (pourTimerRef.current !== null) {
-          window.clearTimeout(pourTimerRef.current);
-        }
-        pourTimerRef.current = window.setTimeout(() => {
-          setPouringMove(null);
-        }, 260);
+  const handleBottleTap = useCallback(
+    (bottleIndex: number) => {
+      const current = gameStateRef.current;
+      if (!isPlayableBoard || current.isCompleted || paused) {
+        return;
       }
 
-      if (result.state.isCompleted && !recordedWinForRunRef.current) {
-        recordedWinForRunRef.current = true;
-        const outcome = onCompleteLevel(
-          levelDef.levelNumber,
-          result.state.moves,
-          levelDef.parMoves,
-        );
-        setVictoryOutcome(outcome);
+      setHintMove(null);
+      const result = tapBottle(current, bottleIndex);
+
+      if (result.outcome === 'selected') {
+        soundService.play('select');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
         setStatusNote(
-          `Level ${levelDef.levelNumber} solved in ${result.state.moves} moves!`,
+          `Bottle ${bottleIndex + 1} selected · Tap a matching or empty bottle to pour, or tap again to deselect.`,
         );
+        return;
+      }
 
-        if (victoryTimerRef.current !== null) {
-          window.clearTimeout(victoryTimerRef.current);
+      if (result.outcome === 'switched_selection') {
+        soundService.play('select');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
+        setStatusNote(
+          `Switched selection to Bottle ${bottleIndex + 1} · Tap a matching or empty bottle to pour.`,
+        );
+        return;
+      }
+
+      if (result.outcome === 'deselected') {
+        soundService.play('deselect');
+        setGameState(result.state);
+        setStatusNote('Selection cleared · Choose any bottle to pour.');
+        return;
+      }
+
+      if (result.outcome === 'invalid_pour') {
+        soundService.play('invalid');
+        soundService.pulseHaptic('error');
+        setGameState(result.state);
+        setInvalidBottleIndex(bottleIndex);
+        if (invalidTimerRef.current !== null) {
+          window.clearTimeout(invalidTimerRef.current);
         }
-        victoryTimerRef.current = window.setTimeout(
+        invalidTimerRef.current = window.setTimeout(
           () => {
-            soundService.play('victory');
-            soundService.pulseHaptic('success');
-            setVictoryOpen(true);
+            setInvalidBottleIndex(null);
           },
-          reducedMotion ? 20 : 260,
+          reducedMotion ? 80 : 280,
         );
-      } else {
-        if (isBottleCompleted(result.state.bottles[move.toIndex], result.state.capacity)) {
-          soundService.play('container_complete');
-        }
-        setStatusNote(
-          `Poured ${move.amount} unit${move.amount > 1 ? 's' : ''} from Bottle ${move.fromIndex + 1} to Bottle ${move.toIndex + 1}.`,
-        );
+        setStatusNote(formatInvalidPourMessage(result.reason));
+        return;
       }
-    }
-  };
+
+      if (result.outcome === 'poured' && result.move) {
+        const move = result.move;
+        soundService.play('pour');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
+
+        if (!reducedMotion) {
+          setPouringMove({
+            fromIndex: move.fromIndex,
+            toIndex: move.toIndex,
+            color: move.color,
+          });
+          if (pourTimerRef.current !== null) {
+            window.clearTimeout(pourTimerRef.current);
+          }
+          pourTimerRef.current = window.setTimeout(() => {
+            setPouringMove(null);
+          }, 260);
+        }
+
+        if (result.state.isCompleted && !recordedWinForRunRef.current) {
+          recordedWinForRunRef.current = true;
+          const outcome = onCompleteLevel(
+            levelDef.levelNumber,
+            result.state.moves,
+            levelDef.parMoves,
+          );
+          setVictoryOutcome(outcome);
+          setStatusNote(
+            `Level ${levelDef.levelNumber} solved in ${result.state.moves} moves!`,
+          );
+
+          if (victoryTimerRef.current !== null) {
+            window.clearTimeout(victoryTimerRef.current);
+          }
+          victoryTimerRef.current = window.setTimeout(
+            () => {
+              soundService.play('victory');
+              soundService.pulseHaptic('success');
+              setVictoryOpen(true);
+            },
+            reducedMotion ? 20 : 260,
+          );
+        } else {
+          if (isBottleCompleted(result.state.bottles[move.toIndex], result.state.capacity)) {
+            soundService.play('container_complete');
+            if (!reducedMotion) {
+              setJustCompletedIndex(move.toIndex);
+              if (completeTimerRef.current !== null) {
+                window.clearTimeout(completeTimerRef.current);
+              }
+              completeTimerRef.current = window.setTimeout(() => {
+                setJustCompletedIndex(null);
+              }, 420);
+            }
+          }
+          setStatusNote(
+            `Poured ${move.amount} unit${move.amount > 1 ? 's' : ''} from Bottle ${move.fromIndex + 1} to Bottle ${move.toIndex + 1}.`,
+          );
+        }
+      }
+    },
+    [isPlayableBoard, levelDef.levelNumber, levelDef.parMoves, onCompleteLevel, paused, reducedMotion],
+  );
 
   const executeRestart = useCallback(() => {
     clearTransientTimers();
     recordedWinForRunRef.current = false;
     setPouringMove(null);
     setInvalidBottleIndex(null);
+    setJustCompletedIndex(null);
     setHintMove(null);
     setVictoryOpen(false);
     setVictoryOutcome(null);
@@ -562,9 +589,39 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     loadBoardForLevel(nextLevelNumber);
   };
 
+  const handleActionSelectRef = useRef<(action: GameActionType) => void>(() => {});
+  handleActionSelectRef.current = handleActionSelect;
+
+  useEffect(() => {
+    const onShortcutKeyDown = (event: KeyboardEvent) => {
+      if (paused || victoryOpen || restartConfirmOpen || purchasePromptBooster !== null) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+        return;
+      }
+      const action = parseGameplayShortcut(event, gameStateRef.current.bottles.length);
+      if (!action) return;
+      if (action.type === 'container') {
+        handleBottleTap(action.index);
+      } else if (action.type === 'undo') {
+        handleActionSelectRef.current('undo');
+      } else if (action.type === 'hint') {
+        handleActionSelectRef.current('hint');
+      } else if (action.type === 'restart') {
+        handleActionSelectRef.current('restart');
+      }
+    };
+    window.addEventListener('keydown', onShortcutKeyDown);
+    return () => window.removeEventListener('keydown', onShortcutKeyDown);
+  }, [handleBottleTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
+
   const bestMovesDisplay =
     victoryOutcome?.profile.progression.water.records[activeLevelNumber]?.bestMoves ??
     savedLevelRecord.bestMoves;
+  const starPace = getLiveStarPace(gameState.moves, levelDef.parMoves);
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -586,6 +643,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         >
           <Info className="w-4 h-4 text-sky-300 shrink-0" />
           <p
+            role="status"
+            aria-live="polite"
             className="text-xs sm:text-sm text-slate-200/90 leading-snug"
             data-testid="water-status-note"
           >
@@ -602,6 +661,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 showColorSymbols={profile.settings.colorblindLabels}
                 selectedIndex={gameState.selectedBottleIndex}
                 completedIndices={completedIndices}
+                justCompletedIndex={justCompletedIndex}
                 pouringMove={pouringMove}
                 invalidBottleIndex={invalidBottleIndex}
                 hintMove={hintMove}
@@ -615,6 +675,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 <span>{gameState.bottles.length} Bottles</span>
                 <span aria-hidden="true">·</span>
                 <span>Target Par {levelDef.parMoves} Moves</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-sky-200/90" data-testid="water-star-pace">
+                  {starPace.label}
+                </span>
                 {savedLevelRecord.bestMoves !== null && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -624,6 +688,16 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                   </>
                 )}
               </div>
+              <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
+                Keys: 1–9 Select · Z Undo · H Hint · R Restart · M Mute · P Pause
+              </p>
+              {gameState.isCompleted && !victoryOpen && (
+                <div className="pt-3 flex justify-center">
+                  <GameButton variant="cyan" onClick={() => setVictoryOpen(true)}>
+                    View Level Results
+                  </GameButton>
+                </div>
+              )}
             </>
           ) : (
             <div className="max-w-lg mx-auto text-center py-8 px-4 space-y-4">
@@ -756,8 +830,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         coinsAwarded={victoryOutcome?.coinsAwarded ?? 0}
         firstClearCoinsAwarded={victoryOutcome?.firstClearCoinsAwarded ?? 0}
         starBonusCoinsAwarded={victoryOutcome?.starBonusCoinsAwarded ?? 0}
+        newlyUnlockedAchievements={victoryOutcome?.newlyUnlockedAchievements}
         onNextLevel={handleNextLevel}
         onReplay={executeRestart}
+        onDismiss={() => setVictoryOpen(false)}
         onOpenLevelSelect={() => {
           setVictoryOpen(false);
           onOpenLevelSelect();

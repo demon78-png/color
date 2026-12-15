@@ -33,6 +33,7 @@ import {
   TOTAL_BALL_LEVELS,
 } from '../progression/levelCatalog';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
+import { getLiveStarPace, parseGameplayShortcut } from '../game/shared/gameplayPolish';
 import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { LevelCompletionOutcome } from '../systems/profileManager';
@@ -126,14 +127,18 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   );
   const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
   const [invalidTubeIndex, setInvalidTubeIndex] = useState<number | null>(null);
+  const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(
     null,
   );
 
   const moveTimerRef = useRef<number | null>(null);
   const invalidTimerRef = useRef<number | null>(null);
+  const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const recordedWinForRunRef = useRef<boolean>(false);
+  const gameStateRef = useRef<BallSortState>(gameState);
+  gameStateRef.current = gameState;
 
   const reducedMotion = profile.settings.reducedMotion;
 
@@ -145,6 +150,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     if (invalidTimerRef.current !== null) {
       window.clearTimeout(invalidTimerRef.current);
       invalidTimerRef.current = null;
+    }
+    if (completeTimerRef.current !== null) {
+      window.clearTimeout(completeTimerRef.current);
+      completeTimerRef.current = null;
     }
     if (victoryTimerRef.current !== null) {
       window.clearTimeout(victoryTimerRef.current);
@@ -170,6 +179,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setActiveLevelNumber(safeLevel);
       setMovedToIndex(null);
       setInvalidTubeIndex(null);
+      setJustCompletedIndex(null);
       setHintMove(null);
       setVictoryOpen(false);
       setVictoryOutcome(null);
@@ -244,115 +254,129 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     [gameState.tubes, gameState.capacity],
   );
 
-  const handleTubeTap = (tubeIndex: number) => {
-    if (!isPlayableBoard || gameState.isCompleted || paused) {
-      return;
-    }
-
-    setHintMove(null);
-    const result = tapTube(gameState, tubeIndex);
-
-    if (result.outcome === 'selected') {
-      soundService.play('select');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-      setStatusNote(
-        `Tube ${tubeIndex + 1} selected · Tap a matching or empty tube to move, or tap again to deselect.`,
-      );
-      return;
-    }
-
-    if (result.outcome === 'switched_selection') {
-      soundService.play('select');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-      setStatusNote(
-        `Switched selection to Tube ${tubeIndex + 1} · Tap a matching or empty tube to move.`,
-      );
-      return;
-    }
-
-    if (result.outcome === 'deselected') {
-      soundService.play('deselect');
-      setGameState(result.state);
-      setStatusNote('Selection cleared · Choose any tube to move a ball.');
-      return;
-    }
-
-    if (result.outcome === 'invalid_move') {
-      soundService.play('invalid');
-      soundService.pulseHaptic('error');
-      setGameState(result.state);
-      setInvalidTubeIndex(tubeIndex);
-      if (invalidTimerRef.current !== null) {
-        window.clearTimeout(invalidTimerRef.current);
-      }
-      invalidTimerRef.current = window.setTimeout(
-        () => {
-          setInvalidTubeIndex(null);
-        },
-        reducedMotion ? 80 : 280,
-      );
-      setStatusNote(formatInvalidBallMoveMessage(result.reason));
-      return;
-    }
-
-    if (result.outcome === 'moved' && result.move) {
-      const move = result.move;
-      soundService.play('ball_move');
-      soundService.pulseHaptic('light');
-      setGameState(result.state);
-
-      if (!reducedMotion) {
-        setMovedToIndex(move.toIndex);
-        if (moveTimerRef.current !== null) {
-          window.clearTimeout(moveTimerRef.current);
-        }
-        moveTimerRef.current = window.setTimeout(() => {
-          setMovedToIndex(null);
-        }, 240);
+  const handleTubeTap = useCallback(
+    (tubeIndex: number) => {
+      const current = gameStateRef.current;
+      if (!isPlayableBoard || current.isCompleted || paused) {
+        return;
       }
 
-      if (result.state.isCompleted && !recordedWinForRunRef.current) {
-        recordedWinForRunRef.current = true;
-        const outcome = onCompleteLevel(
-          levelDef.levelNumber,
-          result.state.moves,
-          levelDef.parMoves,
-        );
-        setVictoryOutcome(outcome);
+      setHintMove(null);
+      const result = tapTube(current, tubeIndex);
+
+      if (result.outcome === 'selected') {
+        soundService.play('select');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
         setStatusNote(
-          `Level ${levelDef.levelNumber} solved in ${result.state.moves} moves!`,
+          `Tube ${tubeIndex + 1} selected · Tap a matching or empty tube to move, or tap again to deselect.`,
         );
+        return;
+      }
 
-        if (victoryTimerRef.current !== null) {
-          window.clearTimeout(victoryTimerRef.current);
+      if (result.outcome === 'switched_selection') {
+        soundService.play('select');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
+        setStatusNote(
+          `Switched selection to Tube ${tubeIndex + 1} · Tap a matching or empty tube to move.`,
+        );
+        return;
+      }
+
+      if (result.outcome === 'deselected') {
+        soundService.play('deselect');
+        setGameState(result.state);
+        setStatusNote('Selection cleared · Choose any tube to move a ball.');
+        return;
+      }
+
+      if (result.outcome === 'invalid_move') {
+        soundService.play('invalid');
+        soundService.pulseHaptic('error');
+        setGameState(result.state);
+        setInvalidTubeIndex(tubeIndex);
+        if (invalidTimerRef.current !== null) {
+          window.clearTimeout(invalidTimerRef.current);
         }
-        victoryTimerRef.current = window.setTimeout(
+        invalidTimerRef.current = window.setTimeout(
           () => {
-            soundService.play('victory');
-            soundService.pulseHaptic('success');
-            setVictoryOpen(true);
+            setInvalidTubeIndex(null);
           },
-          reducedMotion ? 20 : 260,
+          reducedMotion ? 80 : 280,
         );
-      } else {
-        if (isTubeCompleted(result.state.tubes[move.toIndex], result.state.capacity)) {
-          soundService.play('container_complete');
-        }
-        const colorName = PUZZLE_PALETTE[move.color].label;
-        setStatusNote(
-          `Moved ${colorName} ball from Tube ${move.fromIndex + 1} to Tube ${move.toIndex + 1}.`,
-        );
+        setStatusNote(formatInvalidBallMoveMessage(result.reason));
+        return;
       }
-    }
-  };
+
+      if (result.outcome === 'moved' && result.move) {
+        const move = result.move;
+        soundService.play('ball_move');
+        soundService.pulseHaptic('light');
+        setGameState(result.state);
+
+        if (!reducedMotion) {
+          setMovedToIndex(move.toIndex);
+          if (moveTimerRef.current !== null) {
+            window.clearTimeout(moveTimerRef.current);
+          }
+          moveTimerRef.current = window.setTimeout(() => {
+            setMovedToIndex(null);
+          }, 240);
+        }
+
+        if (result.state.isCompleted && !recordedWinForRunRef.current) {
+          recordedWinForRunRef.current = true;
+          const outcome = onCompleteLevel(
+            levelDef.levelNumber,
+            result.state.moves,
+            levelDef.parMoves,
+          );
+          setVictoryOutcome(outcome);
+          setStatusNote(
+            `Level ${levelDef.levelNumber} solved in ${result.state.moves} moves!`,
+          );
+
+          if (victoryTimerRef.current !== null) {
+            window.clearTimeout(victoryTimerRef.current);
+          }
+          victoryTimerRef.current = window.setTimeout(
+            () => {
+              soundService.play('victory');
+              soundService.pulseHaptic('success');
+              setVictoryOpen(true);
+            },
+            reducedMotion ? 20 : 260,
+          );
+        } else {
+          if (isTubeCompleted(result.state.tubes[move.toIndex], result.state.capacity)) {
+            soundService.play('container_complete');
+            if (!reducedMotion) {
+              setJustCompletedIndex(move.toIndex);
+              if (completeTimerRef.current !== null) {
+                window.clearTimeout(completeTimerRef.current);
+              }
+              completeTimerRef.current = window.setTimeout(() => {
+                setJustCompletedIndex(null);
+              }, 420);
+            }
+          }
+          const colorName = PUZZLE_PALETTE[move.color].label;
+          setStatusNote(
+            `Moved ${colorName} ball from Tube ${move.fromIndex + 1} to Tube ${move.toIndex + 1}.`,
+          );
+        }
+      }
+    },
+    [isPlayableBoard, levelDef.levelNumber, levelDef.parMoves, onCompleteLevel, paused, reducedMotion],
+  );
 
   const executeRestart = useCallback(() => {
     clearTransientTimers();
     recordedWinForRunRef.current = false;
     setMovedToIndex(null);
     setInvalidTubeIndex(null);
+    setJustCompletedIndex(null);
     setHintMove(null);
     setVictoryOpen(false);
     setVictoryOutcome(null);
@@ -558,9 +582,39 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     loadBoardForLevel(nextLevelNumber);
   };
 
+  const handleActionSelectRef = useRef<(action: GameActionType) => void>(() => {});
+  handleActionSelectRef.current = handleActionSelect;
+
+  useEffect(() => {
+    const onShortcutKeyDown = (event: KeyboardEvent) => {
+      if (paused || victoryOpen || restartConfirmOpen || purchasePromptBooster !== null) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+        return;
+      }
+      const action = parseGameplayShortcut(event, gameStateRef.current.tubes.length);
+      if (!action) return;
+      if (action.type === 'container') {
+        handleTubeTap(action.index);
+      } else if (action.type === 'undo') {
+        handleActionSelectRef.current('undo');
+      } else if (action.type === 'hint') {
+        handleActionSelectRef.current('hint');
+      } else if (action.type === 'restart') {
+        handleActionSelectRef.current('restart');
+      }
+    };
+    window.addEventListener('keydown', onShortcutKeyDown);
+    return () => window.removeEventListener('keydown', onShortcutKeyDown);
+  }, [handleTubeTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
+
   const bestMovesDisplay =
     victoryOutcome?.profile.progression.ball.records[activeLevelNumber]?.bestMoves ??
     savedLevelRecord.bestMoves;
+  const starPace = getLiveStarPace(gameState.moves, levelDef.parMoves);
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -582,6 +636,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         >
           <Info className="w-4 h-4 text-purple-300 shrink-0" />
           <p
+            role="status"
+            aria-live="polite"
             className="text-xs sm:text-sm text-slate-200/90 leading-snug"
             data-testid="ball-status-note"
           >
@@ -598,6 +654,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 showColorSymbols={profile.settings.colorblindLabels}
                 selectedIndex={gameState.selectedTubeIndex}
                 completedIndices={completedIndices}
+                justCompletedIndex={justCompletedIndex}
                 movedToIndex={movedToIndex}
                 invalidTubeIndex={invalidTubeIndex}
                 hintMove={hintMove}
@@ -611,6 +668,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 <span>{gameState.tubes.length} Tubes</span>
                 <span aria-hidden="true">·</span>
                 <span>Target Par {levelDef.parMoves} Moves</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-purple-200/90" data-testid="ball-star-pace">
+                  {starPace.label}
+                </span>
                 {savedLevelRecord.bestMoves !== null && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -620,6 +681,16 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                   </>
                 )}
               </div>
+              <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
+                Keys: 1–9 Select · Z Undo · H Hint · R Restart · M Mute · P Pause
+              </p>
+              {gameState.isCompleted && !victoryOpen && (
+                <div className="pt-3 flex justify-center">
+                  <GameButton variant="violet" onClick={() => setVictoryOpen(true)}>
+                    View Level Results
+                  </GameButton>
+                </div>
+              )}
             </>
           ) : (
             <div className="max-w-lg mx-auto text-center py-8 px-4 space-y-4">
@@ -752,8 +823,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         coinsAwarded={victoryOutcome?.coinsAwarded ?? 0}
         firstClearCoinsAwarded={victoryOutcome?.firstClearCoinsAwarded ?? 0}
         starBonusCoinsAwarded={victoryOutcome?.starBonusCoinsAwarded ?? 0}
+        newlyUnlockedAchievements={victoryOutcome?.newlyUnlockedAchievements}
         onNextLevel={handleNextLevel}
         onReplay={executeRestart}
+        onDismiss={() => setVictoryOpen(false)}
         onOpenLevelSelect={() => {
           setVictoryOpen(false);
           onOpenLevelSelect();

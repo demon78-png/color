@@ -14,6 +14,7 @@ interface WaterSortBoardPreviewProps {
   showColorSymbols: boolean;
   selectedIndex?: number | null;
   completedIndices?: boolean[];
+  justCompletedIndex?: number | null;
   pouringMove?: ActivePourAnimation | null;
   invalidBottleIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
@@ -28,6 +29,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
   showColorSymbols,
   selectedIndex = null,
   completedIndices,
+  justCompletedIndex = null,
   pouringMove = null,
   invalidBottleIndex = null,
   hintMove = null,
@@ -69,6 +71,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
             disabled={disabled}
             isSelected={selectedIndex === idx}
             isCompleted={Boolean(completedIndices?.[idx])}
+            justCompleted={justCompletedIndex === idx}
             isPourSource={pouringMove?.fromIndex === idx}
             isPourTarget={pouringMove?.toIndex === idx}
             pourDirection={pourDirection}

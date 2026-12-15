@@ -1,5 +1,5 @@
-import React, { useId } from 'react';
-import { Check } from 'lucide-react';
+import React, { memo, useId } from 'react';
+import { AlertCircle, Check } from 'lucide-react';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface WaterBottleSvgProps {
@@ -12,6 +12,7 @@ interface WaterBottleSvgProps {
   disabled?: boolean;
   isSelected?: boolean;
   isCompleted?: boolean;
+  justCompleted?: boolean;
   isPourSource?: boolean;
   isPourTarget?: boolean;
   pourDirection?: 'left' | 'right';
@@ -27,7 +28,7 @@ interface WaterBottleSvgProps {
  * Renders a transparent glass bottle with layered glossy liquid segments.
  * Layers are ordered bottom-to-top: index 0 sits at the base of the bottle.
  */
-export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
+const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   layers,
   capacity = 4,
   bottleIndex,
@@ -37,6 +38,7 @@ export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
   disabled = false,
   isSelected = false,
   isCompleted = false,
+  justCompleted = false,
   isPourSource = false,
   isPourTarget = false,
   pourDirection = 'right',
@@ -191,7 +193,7 @@ export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
                 width="64"
                 height={idx === 0 ? layerHeight + 12 : layerHeight + 1}
                 fill={`url(#${gradId})`}
-                className={reducedMotion ? undefined : 'transition-all duration-200 ease-out'}
+                className={reducedMotion ? undefined : 'transition-[transform,opacity] duration-200 ease-out'}
               />
 
               {isTopLayer ? (
@@ -304,6 +306,8 @@ export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[76px] sm:w-[94px]'
       } ${motionClass} ${transformClass} ${stateRingClass} ${
+        justCompleted && !reducedMotion ? 'animate-container-complete' : ''
+      } ${
         disabled
           ? 'cursor-default'
           : 'cursor-pointer hover:bg-white/[0.06] active:scale-[0.97]'
@@ -321,9 +325,19 @@ export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
           {hintRole === 'from' ? 'Pour' : 'Here'}
         </span>
       )}
+      {isInvalidTarget && (
+        <span
+          className="absolute -top-2 left-0.5 z-20 w-6 h-6 rounded-full bg-rose-500 text-white shadow-md border border-rose-200/80 flex items-center justify-center"
+          aria-hidden="true"
+        >
+          <AlertCircle className="w-3.5 h-3.5 stroke-[2.5]" />
+        </span>
+      )}
       {isCompleted && (
         <span
-          className="absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center"
+          className={`absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center ${
+            justCompleted && !reducedMotion ? 'animate-star-pop' : ''
+          }`}
           aria-hidden="true"
         >
           <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -333,3 +347,5 @@ export const WaterBottleSvg: React.FC<WaterBottleSvgProps> = ({
     </button>
   );
 };
+
+export const WaterBottleSvg = memo(WaterBottleSvgBase);

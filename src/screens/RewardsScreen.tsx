@@ -135,22 +135,24 @@ export const RewardsScreen: React.FC<RewardsScreenProps> = ({
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 space-y-6 pb-12 animate-screen-enter">
         {feedbackMessage && (
-          <GlassPanel
-            subtle
-            className="px-4 py-3 rounded-2xl border-emerald-400/30 bg-emerald-500/10 flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-100">
-              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span data-testid="rewards-feedback">{feedbackMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFeedbackMessage(null)}
-              className="text-xs text-slate-300 hover:text-white cursor-pointer"
+          <div role="status" aria-live="polite">
+            <GlassPanel
+              subtle
+              className="px-4 py-3 rounded-2xl border-emerald-400/30 bg-emerald-500/10 flex items-center justify-between gap-3"
             >
-              Dismiss
-            </button>
-          </GlassPanel>
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-100">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span data-testid="rewards-feedback">{feedbackMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedbackMessage(null)}
+                className="min-h-[36px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </GlassPanel>
+          </div>
         )}
 
         {/* Section 1: Daily Login Rewards (7-Day Cycle) */}
