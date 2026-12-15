@@ -25,14 +25,14 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         onBack={onBack}
       />
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10 animate-screen-enter">
         <PlaceholderNotice
-          milestoneLabel="Future Milestone Placeholder"
+          milestoneLabel="Upcoming Mode"
           title="Daily Challenge Calendar"
-          description="Daily seeded puzzles alternating between Water Sort and Ball Sort will activate once the gameplay engines and deterministic puzzle generator are complete."
+          description="Special daily challenge boards alternating between Water Sort and Ball Sort are planned for a future update. Daily Login Rewards are available right now in Rewards & Shop."
           plannedScope={[
-            'Guaranteed-solvable daily seeded board',
-            'Streak tracking & bonus coin chest',
+            'Guaranteed-solvable daily challenge board',
+            'Dedicated challenge streak & bonus chest',
             'Alternating Water Sort & Ball Sort days',
             'Zero-network offline calendar seeding',
           ]}
@@ -43,7 +43,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             <div className="flex items-center gap-2.5">
               <Calendar className="w-5 h-5 text-amber-300" />
               <h3 className="font-display text-lg font-bold text-white">
-                Weekly Streak Layout Preview
+                Weekly Streak Preview
               </h3>
             </div>
             <div className="flex items-center gap-1.5 text-sm text-amber-200">
@@ -56,7 +56,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             {SAMPLE_WEEK_DAYS.map((day, index) => (
               <div
                 key={day}
-                className="glass-panel-subtle rounded-2xl py-3 px-1 flex flex-col items-center justify-center gap-1.5 opacity-75"
+                className="glass-panel-subtle rounded-2xl py-3 px-1 flex flex-col items-center justify-center gap-1.5 opacity-80"
               >
                 <span className="text-xs text-slate-300/80">{day}</span>
                 <span className="font-mono-num text-sm font-semibold text-white">

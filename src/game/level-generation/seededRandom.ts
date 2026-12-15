@@ -2,9 +2,9 @@
  * Explicit generator algorithm/version identifiers so saved seeds and level
  * layouts remain reproducible across reloads and devices.
  */
-export const GENERATOR_ALGORITHM_VERSION = 'm4-v1';
-export const WATER_GENERATOR_VERSION = 'water-m4-v1';
-export const BALL_GENERATOR_VERSION = 'ball-m4-v1';
+export const GENERATOR_ALGORITHM_VERSION = 'm4.1-v1';
+export const WATER_GENERATOR_VERSION = 'water-m4.1-v1';
+export const BALL_GENERATOR_VERSION = 'ball-m4.1-v1';
 
 /**
  * Deterministic 32-bit FNV-1a hash of an arbitrary UTF-16 string.

@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addExtraBottle,
   applyMove,
   calculatePourAmount,
+  canAddExtraBottle,
   canPour,
   cloneBottles,
   createInitialWaterSortState,
   findSuggestedMove,
   isBottleCompleted,
   isLevelVictory,
+  MAX_EXTRA_BOTTLES_PER_RUN,
   restartLevel,
   selectBottle,
   tapBottle,
@@ -534,4 +537,54 @@ test('curated Water Sort Levels 1–10 all satisfy capacity/color invariants and
   assert.ok(level11.previewContainers && level11.previewContainers.length >= 6);
   const level11Moves = solveWithBfs(level11.previewContainers, level11.capacity);
   assert.ok(level11Moves !== null && level11Moves > 0);
+});
+
+test('M5: addExtraBottle adds empty bottle, respects capacity/undo/restart, and caps per-run limit', () => {
+  let state = createInitialWaterSortState({
+    levelNumber: 1,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'azure', 'amber', 'gold'],
+      ['gold', 'amber', 'azure', 'crimson'],
+      [],
+    ],
+  });
+
+  // Make one move before adding extra bottle
+  state = applyMove(state, 0, 2).state; // moves gold -> bottle 2
+  assert.equal(state.bottles.length, 3);
+  assert.equal(state.moves, 1);
+
+  const extra1 = addExtraBottle(state);
+  assert.equal(extra1.added, true);
+  assert.equal(extra1.newBottleIndex, 3);
+  assert.equal(extra1.state.bottles.length, 4);
+  assert.deepEqual(extra1.state.bottles[3], []);
+  assert.equal(extra1.state.extraBottlesAdded, 1);
+  // Original puzzle template remains untouched
+  assert.equal(extra1.state.initialBottles.length, 3);
+  assert.equal(extra1.state.moves, 1);
+
+  // Pour into the newly added bottle and undo without losing the extra bottle
+  const pourIntoExtra = applyMove(extra1.state, 1, 3); // moves crimson
+  assert.equal(pourIntoExtra.valid, true);
+  const undoneMove = undoMove(pourIntoExtra.state);
+  assert.equal(undoneMove.undone, true);
+  assert.equal(undoneMove.state.bottles.length, 4);
+  assert.deepEqual(undoneMove.state.bottles[3], []);
+
+  // Second extra bottle reaches per-run limit; third attempt fails cleanly
+  const extra2 = addExtraBottle(undoneMove.state);
+  assert.equal(extra2.added, true);
+  assert.equal(extra2.state.extraBottlesAdded, MAX_EXTRA_BOTTLES_PER_RUN);
+  assert.equal(canAddExtraBottle(extra2.state).allowed, false);
+  const extra3 = addExtraBottle(extra2.state);
+  assert.equal(extra3.added, false);
+  assert.equal(extra3.reason, 'limit_reached');
+
+  // Restart restores exact original bottle count without permanent mutation
+  const restarted = restartLevel(extra2.state);
+  assert.equal(restarted.bottles.length, 3);
+  assert.equal(restarted.extraBottlesAdded, 0);
+  assert.equal(restarted.moves, 0);
 });

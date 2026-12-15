@@ -19,7 +19,10 @@ import {
   generateAndValidateLevel,
   generateAndValidateLevelAsync,
 } from './levelGenerator';
-import { validateGeneratedLevelConfiguration } from './levelValidator';
+import {
+  countMaxAdjacentSameColor,
+  validateGeneratedLevelConfiguration,
+} from './levelValidator';
 import {
   BALL_GENERATOR_VERSION,
   composeAttemptSeed,
@@ -30,8 +33,25 @@ import {
   verifyBallSortSolvability,
   verifyWaterSortSolvability,
 } from './solvabilitySolver';
-import { generateValidatedBallSortLevel } from './ballSortGenerator';
-import { generateValidatedWaterSortLevel } from './waterSortGenerator';
+import {
+  getValidatedManifestEntry,
+  isLevelInValidatedManifest,
+  isManifestCompatibleForMode,
+  VALIDATED_MANIFEST_VERSION,
+} from './validatedManifest';
+import {
+  buildBallSortCandidate,
+  generateValidatedBallSortLevel,
+} from './ballSortGenerator';
+import {
+  buildWaterSortCandidate,
+  generateValidatedWaterSortLevel,
+} from './waterSortGenerator';
+import {
+  buildDeterministicLevelSeed,
+  getSeededLevelDefinition,
+  isLevelPlayable,
+} from '../../progression/levelCatalog';
 
 test('deterministic PRNG produces identical sequences for the same seed and differs across seeds', () => {
   const a1 = createSeededRng('WS-0042-1234');
@@ -122,6 +142,21 @@ test('configuration validator rejects malformed, unbalanced, and already-solved 
     { mode: 'ball', capacity: 4 },
   );
   assert.equal(alreadySolved.valid, false);
+
+  // Exceeds maxAdjacentSameColor (2 consecutive crimson units when limit is 1)
+  const adjacencyViolation = validateGeneratedLevelConfiguration(
+    [
+      ['crimson', 'crimson', 'azure', 'gold'],
+      ['azure', 'gold', 'teal', 'crimson'],
+      ['gold', 'teal', 'crimson', 'azure'],
+      ['teal', 'azure', 'gold', 'teal'],
+      [],
+      [],
+    ],
+    { mode: 'water', capacity: 4, maxAdjacentSameColor: 1 },
+  );
+  assert.equal(adjacencyViolation.valid, false);
+  assert.equal(adjacencyViolation.metrics.maxAdjacentSameColorObserved, 2);
 });
 
 test('solvability solvers accept solvable boards, reject deadlocked unsolvable boards, and report limits as validation_incomplete', () => {
@@ -230,4 +265,167 @@ test('procedural generators are deterministic across modes, cache cleanly, and v
   assert.equal(asyncBall.ok, true);
   assert.ok(asyncBall.containers && asyncBall.containers.length > 0);
   assert.equal(asyncBall.solvability?.status, 'solvable');
+});
+
+test('M4.1: mixingPasses genuinely drives both Water Sort and Ball Sort candidate construction', () => {
+  const baseWaterCfg = getDifficultyConfigForLevel('water', 140);
+  const baseBallCfg = getDifficultyConfigForLevel('ball', 140);
+
+  // Zero mixing passes must reject cleanly rather than returning unmixed boards
+  assert.equal(
+    buildWaterSortCandidate('mix-check-w', { ...baseWaterCfg, mixingPasses: 0 }),
+    null,
+  );
+  assert.equal(
+    buildBallSortCandidate('mix-check-b', { ...baseBallCfg, mixingPasses: 0 }),
+    null,
+  );
+
+  // Increasing mixingPasses with the exact same seed produces distinct mixed configurations
+  const wPass1 = buildWaterSortCandidate('mix-check-w', {
+    ...baseWaterCfg,
+    mixingPasses: 1,
+  });
+  const wPass2 = buildWaterSortCandidate('mix-check-w', {
+    ...baseWaterCfg,
+    mixingPasses: 2,
+  });
+  const wPass6 = buildWaterSortCandidate('mix-check-w', {
+    ...baseWaterCfg,
+    mixingPasses: 6,
+  });
+  assert.ok(wPass1 && wPass2 && wPass6);
+  assert.notDeepEqual(wPass1, wPass2);
+  assert.notDeepEqual(wPass2, wPass6);
+
+  const bPass1 = buildBallSortCandidate('mix-check-b', {
+    ...baseBallCfg,
+    mixingPasses: 1,
+  });
+  const bPass2 = buildBallSortCandidate('mix-check-b', {
+    ...baseBallCfg,
+    mixingPasses: 2,
+  });
+  const bPass6 = buildBallSortCandidate('mix-check-b', {
+    ...baseBallCfg,
+    mixingPasses: 6,
+  });
+  assert.ok(bPass1 && bPass2 && bPass6);
+  assert.notDeepEqual(bPass1, bPass2);
+  assert.notDeepEqual(bPass2, bPass6);
+});
+
+test('M4.1: maxAdjacentSameColor is strictly enforced without unrestricted fallbacks', () => {
+  const strictWaterCfg = {
+    ...getDifficultyConfigForLevel('water', 200),
+    maxAdjacentSameColor: 1,
+  };
+  const strictBallCfg = {
+    ...getDifficultyConfigForLevel('ball', 200),
+    maxAdjacentSameColor: 1,
+  };
+
+  // Impossible adjacency limit (0) must reject immediately without fallback
+  assert.equal(
+    buildWaterSortCandidate('adj-impossible', {
+      ...strictWaterCfg,
+      maxAdjacentSameColor: 0,
+    }),
+    null,
+  );
+  assert.equal(
+    buildBallSortCandidate('adj-impossible', {
+      ...strictBallCfg,
+      maxAdjacentSameColor: 0,
+    }),
+    null,
+  );
+
+  // Every accepted candidate across seeds strictly satisfies maxAdjacentSameColor
+  for (let i = 1; i <= 30; i += 1) {
+    const wCand = buildWaterSortCandidate(`adj-w-${i}`, strictWaterCfg);
+    if (wCand) {
+      assert.ok(
+        countMaxAdjacentSameColor(wCand) <= 1,
+        `Water candidate ${i} violated maxAdjacentSameColor`,
+      );
+    }
+    const bCand = buildBallSortCandidate(`adj-b-${i}`, strictBallCfg);
+    if (bCand) {
+      assert.ok(
+        countMaxAdjacentSameColor(bCand) <= 1,
+        `Ball candidate ${i} violated maxAdjacentSameColor`,
+      );
+    }
+  }
+});
+
+test('M4.1: stale manifest versions are rejected and never silently serve unverified levels', () => {
+  clearGeneratedLevelCache();
+
+  // Active manifest matches active generator versions
+  assert.equal(VALIDATED_MANIFEST_VERSION.water, WATER_GENERATOR_VERSION);
+  assert.equal(VALIDATED_MANIFEST_VERSION.ball, BALL_GENERATOR_VERSION);
+  assert.equal(isManifestCompatibleForMode('water'), true);
+  assert.equal(isManifestCompatibleForMode('ball'), true);
+
+  // Simulate stale manifest versions (e.g. from M4 prior to M4.1)
+  const staleManifest = {
+    water: 'water-m4-v1',
+    ball: 'ball-m4-v1',
+  } as const;
+
+  assert.equal(
+    isManifestCompatibleForMode('water', WATER_GENERATOR_VERSION, staleManifest),
+    false,
+  );
+  assert.equal(
+    isManifestCompatibleForMode('ball', BALL_GENERATOR_VERSION, staleManifest),
+    false,
+  );
+  assert.equal(
+    getValidatedManifestEntry('water', 15, WATER_GENERATOR_VERSION, staleManifest),
+    null,
+  );
+  assert.equal(
+    isLevelInValidatedManifest('ball', 10, BALL_GENERATOR_VERSION, staleManifest),
+    false,
+  );
+
+  // Catalog refuses to serve stale procedural levels while keeping curated levels intact
+  assert.equal(
+    isLevelPlayable('water', 15, { manifestVersions: staleManifest }),
+    false,
+  );
+  assert.equal(
+    isLevelPlayable('ball', 2, { manifestVersions: staleManifest }),
+    false,
+  );
+  assert.equal(
+    isLevelPlayable('water', 1, { manifestVersions: staleManifest }),
+    true,
+  );
+  assert.equal(
+    isLevelPlayable('ball', 1, { manifestVersions: staleManifest }),
+    true,
+  );
+
+  const staleDef = getSeededLevelDefinition('water', 15, {
+    manifestVersions: staleManifest,
+  });
+  assert.equal(staleDef.hasPlayableConfiguration, false);
+  assert.equal(staleDef.previewContainers, undefined);
+  assert.ok(staleDef.generationError?.includes('does not match active generator'));
+
+  // Direct generator call ignores stale knownGeneratorVersion / stale parMoves and runs full solver verification
+  const seed15 = buildDeterministicLevelSeed('water', 15);
+  const direct = generateAndValidateLevel('water', 15, seed15, {
+    knownVerifiedAttempt: 1,
+    knownGeneratorVersion: 'water-m4-v1',
+    knownParMoves: 999,
+  });
+  assert.equal(direct.ok, true);
+  assert.equal(direct.generatorVersion, WATER_GENERATOR_VERSION);
+  assert.notEqual(direct.parMoves, 999);
+  assert.equal(direct.solvability?.status, 'solvable');
 });

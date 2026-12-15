@@ -12,13 +12,13 @@ import type {
  */
 class DisabledRewardedAdService implements RewardedAdService {
   readonly isMonetizationEnabled = false;
-  readonly providerName = 'None (Disabled in M1)';
+  readonly providerName = 'None (Ad-Free Local Economy)';
 
   getAvailability(_placement: RewardedAdPlacement): RewardedAdAvailability {
     return {
       enabled: false,
       available: false,
-      reason: 'Optional rewarded ads are disabled in Milestone 1.',
+      reason: 'Optional rewarded ads are inactive; all coins, boosters, and rewards are earned offline in-game.',
     };
   }
 
@@ -27,7 +27,7 @@ class DisabledRewardedAdService implements RewardedAdService {
       granted: false,
       placement,
       rewardAmount: 0,
-      message: 'Rewarded advertisements are not active in Milestone 1.',
+      message: 'Rewarded advertisements are not enabled in this ad-free build.',
     };
   }
 }

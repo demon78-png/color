@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Lock, Star } from 'lucide-react';
+import { soundService } from '../audio/soundService';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import {
@@ -44,7 +45,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   onSelectLevel,
 }) => {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
-  const [pageIndex, setPageIndex] = useState(0);
+  const [pageIndex, setPageIndex] = useState(() =>
+    Math.floor((profile.progression[initialMode].currentLevel - 1) / LEVELS_PER_PAGE),
+  );
 
   const totalLevels = getTotalLevelsForMode(selectedMode);
   const totalPages = Math.ceil(totalLevels / LEVELS_PER_PAGE);
@@ -59,14 +62,20 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
     { length: pageEnd - pageStart + 1 },
     (_, i) => pageStart + i,
   );
+  const currentOnThisPage =
+    progression.currentLevel >= pageStart && progression.currentLevel <= pageEnd;
 
   const handleModeSwitch = (mode: GameMode) => {
+    soundService.play('tap');
     setSelectedMode(mode);
-    setPageIndex(0);
+    setPageIndex(
+      Math.floor((profile.progression[mode].currentLevel - 1) / LEVELS_PER_PAGE),
+    );
   };
 
-  const jumpToDifficultyStart = (startLevel: number) => {
-    setPageIndex(Math.floor((startLevel - 1) / LEVELS_PER_PAGE));
+  const jumpToLevel = (levelNumber: number) => {
+    soundService.play('tap');
+    setPageIndex(Math.floor((levelNumber - 1) / LEVELS_PER_PAGE));
   };
 
   const playableRangeLabel = playableCount === 1 ? '1' : `1–${playableCount}`;
@@ -75,12 +84,12 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
     <div className="min-h-screen flex flex-col">
       <TopNavHeader
         title="Level Selection"
-        subtitle={`${totalLevels} Seeded Levels Configured per Mode`}
+        subtitle={`${totalLevels} Seeded Levels per Mode`}
         coins={profile.coinBalance}
         onBack={onBack}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10 animate-screen-enter">
         {/* Independent Mode Tabs + Summary */}
         <GlassPanel className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -109,17 +118,17 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               </button>
             </div>
 
-            <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-2">
+            <div className="text-xs sm:text-sm text-slate-300 flex flex-wrap items-center gap-2 font-mono-num">
               <span>Unlocked: {progression.highestUnlockedLevel} / {totalLevels}</span>
               <span aria-hidden="true">·</span>
               <span>Completed: {summary.completedCount}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-num">{summary.totalStars} / {summary.maxStars} ★</span>
+              <span className="text-amber-200">{summary.totalStars} / {summary.maxStars} ★</span>
             </div>
           </div>
 
           {/* Difficulty Tier Quick Jump */}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {DIFFICULTY_RANGES.map((range) => {
               const isInRange =
                 pageStart <= range.startLevel + 49 && pageEnd >= range.startLevel;
@@ -127,8 +136,8 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 <button
                   key={range.id}
                   type="button"
-                  onClick={() => jumpToDifficultyStart(range.startLevel)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer ${
+                  onClick={() => jumpToLevel(range.startLevel)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer inline-flex items-center ${
                     isInRange
                       ? 'bg-indigo-500/25 border-indigo-400/50 text-white'
                       : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
@@ -138,6 +147,16 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 </button>
               );
             })}
+
+            {!currentOnThisPage && (
+              <button
+                type="button"
+                onClick={() => jumpToLevel(progression.currentLevel)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center"
+              >
+                Current: Level {progression.currentLevel}
+              </button>
+            )}
           </div>
         </GlassPanel>
 
@@ -150,7 +169,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               </h2>
               <p className="text-xs text-slate-300/75 mt-0.5">
                 {playableCount < totalLevels
-                  ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now. Levels ${playableCount + 1}–${totalLevels} arrive in a later milestone.`
+                  ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now.`
                   : `All ${totalLevels} ${modeDisplayName} levels ready to play.`}
               </p>
             </div>
@@ -158,7 +177,10 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                onClick={() => {
+                  soundService.play('tap');
+                  setPageIndex((p) => Math.max(0, p - 1));
+                }}
                 disabled={pageIndex === 0}
                 aria-label="Previous 50 levels"
                 className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
@@ -170,7 +192,10 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
+                onClick={() => {
+                  soundService.play('tap');
+                  setPageIndex((p) => Math.min(totalPages - 1, p + 1));
+                }}
                 disabled={pageIndex >= totalPages - 1}
                 aria-label="Next 50 levels"
                 className="w-11 h-11 rounded-xl glass-panel-subtle hover:bg-white/15 flex items-center justify-center text-white disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
@@ -186,6 +211,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               const difficulty = getDifficultyForLevel(num);
               const playable = isLevelPlayable(selectedMode, num);
               const canEnter = record.unlocked && playable;
+              const isCurrent = num === progression.currentLevel && canEnter;
 
               return (
                 <button
@@ -194,22 +220,27 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                   disabled={!canEnter}
                   onClick={() => {
                     if (canEnter) {
+                      soundService.play('tap');
                       onSelectLevel(selectedMode, num);
                     }
                   }}
                   aria-label={
                     !playable
-                      ? `${modeDisplayName} Level ${num}, coming in a later milestone`
+                      ? `${modeDisplayName} Level ${num}, unavailable`
                       : record.unlocked
-                        ? `${modeDisplayName} Level ${num}, ${formatDifficultyLabel(difficulty)}, unlocked`
+                        ? `${modeDisplayName} Level ${num}, ${formatDifficultyLabel(difficulty)}, ${isCurrent ? 'current level, ' : ''}unlocked`
                         : `Level ${num}, locked`
                   }
-                  className={`min-h-[68px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                    canEnter
-                      ? 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/40 text-white active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
-                      : !playable
-                        ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
-                        : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
+                  className={`relative min-h-[70px] rounded-2xl p-2 flex flex-col items-center justify-center gap-1 border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                    isCurrent
+                      ? selectedMode === 'water'
+                        ? 'bg-sky-500/28 hover:bg-sky-500/38 border-sky-300/75 text-white ring-1 ring-sky-300/50 shadow-[0_0_18px_rgba(56,189,248,0.28)] active:scale-[0.97] cursor-pointer'
+                        : 'bg-purple-500/28 hover:bg-purple-500/38 border-purple-300/75 text-white ring-1 ring-purple-300/50 shadow-[0_0_18px_rgba(192,132,252,0.28)] active:scale-[0.97] cursor-pointer'
+                      : canEnter
+                        ? 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/40 text-white active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                        : !playable
+                          ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
+                          : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
                   }`}
                 >
                   <span className="font-mono-num text-sm sm:text-base font-bold">

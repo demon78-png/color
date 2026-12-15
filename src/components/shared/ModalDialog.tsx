@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { X } from 'lucide-react';
+import { soundService } from '../../audio/soundService';
 
 interface ModalDialogProps {
   open: boolean;
@@ -16,6 +17,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   onClose,
   children,
 }) => {
+  const titleId = useId();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -31,24 +34,27 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/78 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-dialog-title"
+      aria-labelledby={titleId}
     >
-      <div className="w-full max-w-md glass-panel rounded-3xl p-6 sm:p-7 shadow-2xl">
+      <div className="w-full max-w-md glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto">
         <div className="flex items-start justify-between gap-4 mb-5">
-          <div>
-            <h2 id="modal-dialog-title" className="font-display text-2xl font-bold text-white">
+          <div className="min-w-0">
+            <h2 id={titleId} className="font-display text-2xl font-bold text-white leading-tight">
               {title}
             </h2>
             {subtitle && (
-              <p className="text-sm text-slate-300/80 mt-0.5">{subtitle}</p>
+              <p className="text-sm text-slate-300/80 mt-1">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              soundService.play('tap');
+              onClose();
+            }}
             aria-label="Close modal"
             className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0"
           >

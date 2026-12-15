@@ -1,5 +1,15 @@
 import { createInitialAchievementsMap } from '../achievements/achievementDefinitions';
 import {
+  createInitialBoosterInventory,
+  createInitialDailyRewardsState,
+  createInitialEconomyState,
+  createInitialStarChestsState,
+  CUMULATIVE_STAR_BONUS_COINS,
+  FIRST_CLEAR_COIN_REWARD,
+  INITIAL_COIN_BALANCE,
+} from '../economy/economyConfig';
+import { awardCoins } from '../economy/economyService';
+import {
   createInitialModeProgression,
   getLevelProgress,
   getModeSummaryStats,
@@ -12,6 +22,7 @@ import type { PlayerProfile, PlayerSettings } from '../types/profile';
 import { generateLocalPlayerId } from '../utils/id';
 
 export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
+  masterMuted: false,
   soundEnabled: true,
   musicEnabled: true,
   hapticsEnabled: true,
@@ -19,7 +30,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   reducedMotion: false,
 };
 
-export const FIRST_CLEAR_COIN_REWARD = 25;
+export { FIRST_CLEAR_COIN_REWARD };
 
 export function createDefaultPlayerProfile(nowIso: string = new Date().toISOString()): PlayerProfile {
   return {
@@ -27,7 +38,7 @@ export function createDefaultPlayerProfile(nowIso: string = new Date().toISOStri
     displayName: 'Puzzle Explorer',
     createdAtIso: nowIso,
     lastActiveIso: nowIso,
-    coinBalance: 250,
+    coinBalance: INITIAL_COIN_BALANCE,
     activeMode: 'water',
     statistics: {
       totalMovesMade: 0,
@@ -44,6 +55,10 @@ export function createDefaultPlayerProfile(nowIso: string = new Date().toISOStri
       ball: createInitialModeProgression('ball'),
     },
     achievements: createInitialAchievementsMap(),
+    boosters: createInitialBoosterInventory(),
+    economy: createInitialEconomyState(),
+    dailyRewards: createInitialDailyRewardsState(),
+    starChests: createInitialStarChestsState(),
   };
 }
 
@@ -125,6 +140,8 @@ export interface WaterSortCompletionOutcome {
   profile: PlayerProfile;
   starsEarned: LevelStarRating;
   coinsAwarded: number;
+  firstClearCoinsAwarded: number;
+  starBonusCoinsAwarded: number;
   isNewBestMoves: boolean;
   previousBestMoves: number | null;
 }
@@ -211,28 +228,69 @@ function completeModeLevel(
     }
   }
 
-  const coinsAwarded = isFirstClear ? FIRST_CLEAR_COIN_REWARD : 0;
+  let updatedProfile: PlayerProfile = {
+    ...profile,
+    lastActiveIso: nowIso,
+    statistics: {
+      ...profile.statistics,
+      totalMovesMade: profile.statistics.totalMovesMade + safeMoves,
+      waterLevelsCompleted: waterSummary.completedCount,
+      ballLevelsCompleted: ballSummary.completedCount,
+      totalLevelsCompleted: waterSummary.completedCount + ballSummary.completedCount,
+      totalStarsEarned: waterSummary.totalStars + ballSummary.totalStars,
+    },
+    progression: nextProgression,
+    achievements: nextAchievements,
+  };
+
+  let firstClearCoinsAwarded = 0;
+  let starBonusCoinsAwarded = 0;
+
+  if (isFirstClear) {
+    const firstClearResult = awardCoins(updatedProfile, {
+      amount: FIRST_CLEAR_COIN_REWARD,
+      source: 'level_first_clear',
+      idempotencyKey: `level_first_clear:${mode}:${levelNumber}`,
+      relatedLevel: { mode, levelNumber },
+      nowIso,
+    });
+    if (firstClearResult.ok) {
+      updatedProfile = firstClearResult.profile;
+      firstClearCoinsAwarded = FIRST_CLEAR_COIN_REWARD;
+    }
+  }
+
+  // Incremental star-based bonus (5 coins for 2★, +5 more for 3★, awarded once per tier per level)
+  const prevBestStars = prevRecord.stars;
+  const incrementalStarBonus = Math.max(
+    0,
+    CUMULATIVE_STAR_BONUS_COINS[starsEarned] - CUMULATIVE_STAR_BONUS_COINS[prevBestStars],
+  );
+
+  if (incrementalStarBonus > 0) {
+    const starBonusResult = awardCoins(updatedProfile, {
+      amount: incrementalStarBonus,
+      source: 'level_star_bonus',
+      idempotencyKey: `level_star_bonus:${mode}:${levelNumber}:tier_${starsEarned}`,
+      relatedLevel: { mode, levelNumber },
+      nowIso,
+    });
+    if (starBonusResult.ok) {
+      updatedProfile = starBonusResult.profile;
+      starBonusCoinsAwarded = incrementalStarBonus;
+    }
+  }
+
+  const coinsAwarded = firstClearCoinsAwarded + starBonusCoinsAwarded;
 
   return {
     starsEarned,
     coinsAwarded,
+    firstClearCoinsAwarded,
+    starBonusCoinsAwarded,
     isNewBestMoves,
     previousBestMoves: prevRecord.bestMoves,
-    profile: {
-      ...profile,
-      lastActiveIso: nowIso,
-      coinBalance: profile.coinBalance + coinsAwarded,
-      statistics: {
-        ...profile.statistics,
-        totalMovesMade: profile.statistics.totalMovesMade + safeMoves,
-        waterLevelsCompleted: waterSummary.completedCount,
-        ballLevelsCompleted: ballSummary.completedCount,
-        totalLevelsCompleted: waterSummary.completedCount + ballSummary.completedCount,
-        totalStarsEarned: waterSummary.totalStars + ballSummary.totalStars,
-      },
-      progression: nextProgression,
-      achievements: nextAchievements,
-    },
+    profile: updatedProfile,
   };
 }
 

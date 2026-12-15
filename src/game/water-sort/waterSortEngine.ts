@@ -37,6 +37,8 @@ export interface PourValidationResult {
   color: PuzzleColorId | null;
 }
 
+export const MAX_EXTRA_BOTTLES_PER_RUN = 2;
+
 export interface WaterSortState {
   levelNumber: number;
   capacity: number;
@@ -47,6 +49,7 @@ export interface WaterSortState {
   history: WaterSortHistoryEntry[];
   isCompleted: boolean;
   lastMove: WaterSortMove | null;
+  extraBottlesAdded: number;
 }
 
 export interface ApplyMoveResult {
@@ -210,6 +213,7 @@ export function createInitialWaterSortState(params: {
     history: [],
     isCompleted: isLevelVictory(initialBottles, params.capacity),
     lastMove: null,
+    extraBottlesAdded: 0,
   };
 }
 
@@ -420,6 +424,56 @@ export function restartLevel(state: WaterSortState): WaterSortState {
     history: [],
     isCompleted: isLevelVictory(freshBottles, state.capacity),
     lastMove: null,
+    extraBottlesAdded: 0,
+  };
+}
+
+export function canAddExtraBottle(state: WaterSortState): {
+  allowed: boolean;
+  reason?: 'completed' | 'limit_reached';
+} {
+  if (state.isCompleted) {
+    return { allowed: false, reason: 'completed' };
+  }
+  const currentExtra = state.extraBottlesAdded ?? 0;
+  if (currentExtra >= MAX_EXTRA_BOTTLES_PER_RUN) {
+    return { allowed: false, reason: 'limit_reached' };
+  }
+  return { allowed: true };
+}
+
+export function addExtraBottle(state: WaterSortState): {
+  state: WaterSortState;
+  added: boolean;
+  newBottleIndex: number | null;
+  reason?: 'completed' | 'limit_reached';
+} {
+  const check = canAddExtraBottle(state);
+  if (!check.allowed) {
+    return {
+      state,
+      added: false,
+      newBottleIndex: null,
+      reason: check.reason,
+    };
+  }
+
+  const nextBottles = [...cloneBottles(state.bottles), []];
+  const nextHistory = state.history.map((entry) => ({
+    ...entry,
+    bottles: [...cloneBottles(entry.bottles), []],
+  }));
+
+  return {
+    added: true,
+    newBottleIndex: nextBottles.length - 1,
+    state: {
+      ...state,
+      bottles: nextBottles,
+      history: nextHistory,
+      selectedBottleIndex: null,
+      extraBottlesAdded: (state.extraBottlesAdded ?? 0) + 1,
+    },
   };
 }
 

@@ -15,6 +15,7 @@ interface BallTubeSvgProps {
   isMoveTarget?: boolean;
   isInvalidTarget?: boolean;
   isHinted?: boolean;
+  hintRole?: 'from' | 'to' | null;
   reducedMotion?: boolean;
   onSelect?: (tubeIndex: number) => void;
 }
@@ -36,6 +37,7 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
   isMoveTarget = false,
   isInvalidTarget = false,
   isHinted = false,
+  hintRole = null,
   reducedMotion = false,
   onSelect,
 }) => {
@@ -52,6 +54,8 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
   const statusParts: string[] = [];
   if (isSelected) statusParts.push('selected');
   if (isCompleted) statusParts.push('completed');
+  if (hintRole === 'from') statusParts.push('hint source');
+  if (hintRole === 'to') statusParts.push('hint target');
 
   const tubeLabel = isEmpty
     ? `Tube ${tubeIndex + 1}, empty${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`
@@ -62,13 +66,13 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
     : 'transition-transform transition-shadow duration-200 ease-out';
 
   const stateRingClass = isInvalidTarget
-    ? `ring-2 ring-rose-400/85 bg-rose-500/10 ${reducedMotion ? '' : 'animate-bottle-shake'}`
+    ? `ring-2 ring-rose-400/85 bg-rose-500/12 ${reducedMotion ? '' : 'animate-bottle-shake'}`
     : isSelected
       ? 'ring-2 ring-purple-300/90 bg-purple-400/12 shadow-[0_0_26px_rgba(192,132,252,0.42)]'
       : isHinted
         ? 'ring-2 ring-amber-300/85 bg-amber-400/10 shadow-[0_0_24px_rgba(251,191,36,0.38)]'
         : isCompleted
-          ? 'ring-1 ring-emerald-300/55 bg-emerald-400/8 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+          ? 'ring-1 ring-emerald-300/60 bg-emerald-400/10 shadow-[0_0_22px_rgba(16,185,129,0.24)]'
           : '';
 
   const visibleBalls = balls.slice(0, capacity);
@@ -91,7 +95,13 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
       </defs>
 
       {/* Ground shadow */}
-      <ellipse cx="44" cy="182" rx="23" ry="4.5" fill="rgba(4, 6, 22, 0.55)" />
+      <ellipse
+        cx="44"
+        cy="182"
+        rx={isSelected ? 19 : 23}
+        ry={isSelected ? 3.8 : 4.5}
+        fill="rgba(4, 6, 22, 0.55)"
+      />
 
       {/* Tube interior recess */}
       <path
@@ -119,59 +129,59 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
                   : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-            <defs>
-              <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
-                <stop offset="22%" stopColor={swatch.light} />
-                <stop offset="62%" stopColor={swatch.base} />
-                <stop offset="100%" stopColor={swatch.dark} />
-              </radialGradient>
-            </defs>
+              <defs>
+                <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                  <stop offset="22%" stopColor={swatch.light} />
+                  <stop offset="62%" stopColor={swatch.base} />
+                  <stop offset="100%" stopColor={swatch.dark} />
+                </radialGradient>
+              </defs>
 
-            {isSelected && isTopBall && (
+              {isSelected && isTopBall && (
+                <circle
+                  cx="44"
+                  cy={baseCy}
+                  r={ballRadius + 5}
+                  fill={swatch.glow}
+                  opacity="0.78"
+                />
+              )}
+
               <circle
                 cx="44"
                 cy={baseCy}
-                r={ballRadius + 4.5}
-                fill={swatch.glow}
-                opacity="0.7"
+                r={ballRadius}
+                fill={`url(#${ballGradId})`}
+                stroke="rgba(255,255,255,0.22)"
+                strokeWidth="0.8"
               />
-            )}
 
-            <circle
-              cx="44"
-              cy={baseCy}
-              r={ballRadius}
-              fill={`url(#${ballGradId})`}
-              stroke="rgba(255,255,255,0.22)"
-              strokeWidth="0.8"
-            />
+              {/* Glossy top-left reflection highlight */}
+              <ellipse
+                cx="38.2"
+                cy={baseCy - 6.2}
+                rx="4.6"
+                ry="2.8"
+                transform={`rotate(-28 38.2 ${baseCy - 6.2})`}
+                fill="rgba(255,255,255,0.68)"
+              />
 
-            {/* Glossy top-left reflection highlight */}
-            <ellipse
-              cx="38.2"
-              cy={baseCy - 6.2}
-              rx="4.6"
-              ry="2.8"
-              transform={`rotate(-28 38.2 ${baseCy - 6.2})`}
-              fill="rgba(255,255,255,0.68)"
-            />
-
-            {showColorSymbols && (
-              <text
-                x="44"
-                y={baseCy + 4.2}
-                textAnchor="middle"
-                fontSize="11.5"
-                fontWeight="700"
-                fill="#ffffff"
-                stroke="rgba(8,12,30,0.65)"
-                strokeWidth="2.4"
-              paintOrder="stroke"
-            >
-              {swatch.symbol}
-            </text>
-            )}
+              {showColorSymbols && (
+                <text
+                  x="44"
+                  y={baseCy + 4.2}
+                  textAnchor="middle"
+                  fontSize="11.5"
+                  fontWeight="700"
+                  fill="#ffffff"
+                  stroke="rgba(8,12,30,0.65)"
+                  strokeWidth="2.4"
+                  paintOrder="stroke"
+                >
+                  {swatch.symbol}
+                </text>
+              )}
             </g>
           </g>
         );
@@ -185,7 +195,7 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
           isSelected
             ? 'rgba(216,180,254,0.92)'
             : isCompleted
-              ? 'rgba(110,231,183,0.82)'
+              ? 'rgba(110,231,183,0.85)'
               : 'rgba(255,255,255,0.44)'
         }
         strokeWidth={isSelected || isCompleted ? '2.4' : '2'}
@@ -242,9 +252,21 @@ export const BallTubeSvg: React.FC<BallTubeSvgProps> = ({
       } ${motionClass} ${isSelected ? (reducedMotion ? '-translate-y-1' : '-translate-y-2') : ''} ${stateRingClass} ${
         disabled
           ? 'cursor-default'
-          : 'cursor-pointer hover:bg-white/[0.05] active:scale-[0.97]'
+          : 'cursor-pointer hover:bg-white/[0.06] active:scale-[0.97]'
       }`}
     >
+      {hintRole && (
+        <span
+          className={`absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-md border whitespace-nowrap ${
+            hintRole === 'from'
+              ? 'bg-amber-400 text-slate-950 border-amber-200'
+              : 'bg-purple-300 text-slate-950 border-purple-100'
+          } ${reducedMotion ? '' : 'animate-hint-pulse'}`}
+          aria-hidden="true"
+        >
+          {hintRole === 'from' ? 'Lift' : 'Drop'}
+        </span>
+      )}
       {isCompleted && (
         <span
           className="absolute -top-2 right-0.5 z-10 w-6 h-6 rounded-full bg-emerald-500 text-white shadow-md border border-emerald-200/70 flex items-center justify-center"

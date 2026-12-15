@@ -102,7 +102,7 @@ for (let lvl = 1; lvl <= 500; lvl += 1) {
 
   const t0 = performance.now();
   const res = generateValidatedWaterSortLevel(lvl, seed, {
-    maxAttempts: 60,
+    maxAttempts: 80,
     disallowedCanonicalKeys: tierSet,
     solverOptions: {
       maxVisitedStates: 25000,
@@ -160,7 +160,7 @@ for (let lvl = 1; lvl <= 500; lvl += 1) {
 
   const t0 = performance.now();
   const res = generateValidatedBallSortLevel(lvl, seed, {
-    maxAttempts: 60,
+    maxAttempts: 80,
     disallowedCanonicalKeys: tierSet,
     solverOptions: {
       maxVisitedStates: 25000,
@@ -227,16 +227,18 @@ if (shouldWriteManifest) {
   const fileContents = `// Auto-generated & verified by scripts/validateAllLevels.ts
 // Do not edit manually without re-running exhaustive solver validation.
 import type { GameMode } from '../../types/game';
+import { BALL_GENERATOR_VERSION, WATER_GENERATOR_VERSION } from './seededRandom';
 
-export const VALIDATED_MANIFEST_VERSION = {
+export const VALIDATED_MANIFEST_VERSION: Readonly<Record<GameMode, string>> = {
   water: '${WATER_GENERATOR_VERSION}',
   ball: '${BALL_GENERATOR_VERSION}',
-} as const;
+};
 
 export interface ValidatedLevelEntry {
   attempt: number;
   solutionMoves: number;
   parMoves: number;
+  generatorVersion: string;
 }
 
 /**
@@ -252,10 +254,27 @@ const BALL_VERIFIED_TUPLES: readonly (readonly [number, number, number])[] = ${J
     ballTupleList,
   )};
 
+function getDefaultActiveGeneratorVersion(mode: GameMode): string {
+  return mode === 'water' ? WATER_GENERATOR_VERSION : BALL_GENERATOR_VERSION;
+}
+
+export function isManifestCompatibleForMode(
+  mode: GameMode,
+  activeGeneratorVersion: string = getDefaultActiveGeneratorVersion(mode),
+  manifestVersions: Readonly<Record<GameMode, string>> = VALIDATED_MANIFEST_VERSION,
+): boolean {
+  return manifestVersions[mode] === activeGeneratorVersion;
+}
+
 export function getValidatedManifestEntry(
   mode: GameMode,
   levelNumber: number,
+  activeGeneratorVersion: string = getDefaultActiveGeneratorVersion(mode),
+  manifestVersions: Readonly<Record<GameMode, string>> = VALIDATED_MANIFEST_VERSION,
 ): ValidatedLevelEntry | null {
+  if (!isManifestCompatibleForMode(mode, activeGeneratorVersion, manifestVersions)) {
+    return null;
+  }
   if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > 500) {
     return null;
   }
@@ -268,14 +287,24 @@ export function getValidatedManifestEntry(
     attempt: tuple[0],
     solutionMoves: tuple[1],
     parMoves: tuple[2],
+    generatorVersion: manifestVersions[mode],
   };
 }
 
 export function isLevelInValidatedManifest(
   mode: GameMode,
   levelNumber: number,
+  activeGeneratorVersion: string = getDefaultActiveGeneratorVersion(mode),
+  manifestVersions: Readonly<Record<GameMode, string>> = VALIDATED_MANIFEST_VERSION,
 ): boolean {
-  return getValidatedManifestEntry(mode, levelNumber) !== null;
+  return (
+    getValidatedManifestEntry(
+      mode,
+      levelNumber,
+      activeGeneratorVersion,
+      manifestVersions,
+    ) !== null
+  );
 }
 `;
   fs.writeFileSync(outPath, fileContents, 'utf8');

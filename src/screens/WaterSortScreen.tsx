@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Grid3X3, Info, RotateCcw } from 'lucide-react';
+import { soundService } from '../audio/soundService';
+import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
 import { GameHudBar } from '../components/game/GameHudBar';
 import { PauseMenuModal } from '../components/game/PauseMenuModal';
@@ -11,16 +13,21 @@ import {
   type ActivePourAnimation,
 } from '../components/water-sort/WaterSortBoardPreview';
 import { WaterSortVictoryModal } from '../components/water-sort/WaterSortVictoryModal';
+import type { BoosterConsumeResult } from '../economy/boosterService';
 import {
+  addExtraBottle,
+  canAddExtraBottle,
   createInitialWaterSortState,
   findSuggestedMove,
   formatInvalidPourMessage,
   isBottleCompleted,
+  MAX_EXTRA_BOTTLES_PER_RUN,
   restartLevel,
   tapBottle,
   undoMove,
   type WaterSortState,
 } from '../game/water-sort/waterSortEngine';
+import type { BuyAndUseBoosterResult } from '../hooks/useGameSave';
 import {
   getLevelProgress,
   getSeededLevelDefinition,
@@ -29,6 +36,7 @@ import {
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
+import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { WaterSortCompletionOutcome } from '../systems/profileManager';
 import type { PlayerProfile } from '../types/profile';
@@ -40,20 +48,26 @@ interface WaterSortScreenProps {
     movesUsed: number,
     parMoves: number,
   ) => WaterSortCompletionOutcome;
+  onUseBooster: (boosterId: BoosterId) => BoosterConsumeResult;
+  onBuyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
   onAdvanceToLevel: (levelNumber: number) => void;
   onOpenLevelSelect: () => void;
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
+  onToggleMasterMute?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
 }
 
 export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   profile,
   onCompleteLevel,
+  onUseBooster,
+  onBuyAndUseBooster,
   onAdvanceToLevel,
   onOpenLevelSelect,
   onOpenSettings,
   onReturnMainMenu,
+  onToggleMasterMute,
   onPauseStateChange,
 }) => {
   const requestedLevel = profile.progression.water.currentLevel;
@@ -100,13 +114,16 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
+  const [purchasePromptBooster, setPurchasePromptBooster] = useState<BoosterId | null>(
+    null,
+  );
   const [victoryOpen, setVictoryOpen] = useState(false);
   const [victoryOutcome, setVictoryOutcome] =
     useState<WaterSortCompletionOutcome | null>(null);
 
   const [statusNote, setStatusNote] = useState<string>(() =>
     requestedLevel !== initialPlayableLevel
-      ? `Level ${requestedLevel} arrives in a later milestone · Loaded playable Level ${initialPlayableLevel}.`
+      ? `Adjusted Level ${requestedLevel} to playable Level ${initialPlayableLevel}.`
       : 'Tap a bottle to select its top liquid, then tap another bottle to pour.',
   );
   const [pouringMove, setPouringMove] = useState<ActivePourAnimation | null>(null);
@@ -214,14 +231,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (victoryOpen || restartConfirmOpen) return;
+      if (victoryOpen || restartConfirmOpen || purchasePromptBooster !== null) return;
       if (event.key === 'Escape' || event.key.toLowerCase() === 'p') {
         setPaused((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [victoryOpen, restartConfirmOpen]);
+  }, [victoryOpen, restartConfirmOpen, purchasePromptBooster]);
 
   const completedIndices = useMemo(
     () =>
@@ -240,6 +257,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     const result = tapBottle(gameState, bottleIndex);
 
     if (result.outcome === 'selected') {
+      soundService.play('select');
+      soundService.pulseHaptic('light');
       setGameState(result.state);
       setStatusNote(
         `Bottle ${bottleIndex + 1} selected · Tap a matching or empty bottle to pour, or tap again to deselect.`,
@@ -248,6 +267,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     }
 
     if (result.outcome === 'switched_selection') {
+      soundService.play('select');
+      soundService.pulseHaptic('light');
       setGameState(result.state);
       setStatusNote(
         `Switched selection to Bottle ${bottleIndex + 1} · Tap a matching or empty bottle to pour.`,
@@ -256,12 +277,15 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     }
 
     if (result.outcome === 'deselected') {
+      soundService.play('deselect');
       setGameState(result.state);
       setStatusNote('Selection cleared · Choose any bottle to pour.');
       return;
     }
 
     if (result.outcome === 'invalid_pour') {
+      soundService.play('invalid');
+      soundService.pulseHaptic('error');
       setGameState(result.state);
       setInvalidBottleIndex(bottleIndex);
       if (invalidTimerRef.current !== null) {
@@ -276,6 +300,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
     if (result.outcome === 'poured' && result.move) {
       const move = result.move;
+      soundService.play('pour');
+      soundService.pulseHaptic('light');
       setGameState(result.state);
 
       if (!reducedMotion) {
@@ -289,7 +315,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         }
         pourTimerRef.current = window.setTimeout(() => {
           setPouringMove(null);
-        }, 240);
+        }, 260);
       }
 
       if (result.state.isCompleted && !recordedWinForRunRef.current) {
@@ -309,11 +335,16 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         }
         victoryTimerRef.current = window.setTimeout(
           () => {
+            soundService.play('victory');
+            soundService.pulseHaptic('success');
             setVictoryOpen(true);
           },
           reducedMotion ? 20 : 260,
         );
       } else {
+        if (isBottleCompleted(result.state.bottles[move.toIndex], result.state.capacity)) {
+          soundService.play('container_complete');
+        }
         setStatusNote(
           `Poured ${move.amount} unit${move.amount > 1 ? 's' : ''} from Bottle ${move.fromIndex + 1} to Bottle ${move.toIndex + 1}.`,
         );
@@ -330,6 +361,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     setVictoryOpen(false);
     setVictoryOutcome(null);
     setRestartConfirmOpen(false);
+    setPurchasePromptBooster(null);
     setPaused(false);
     setGameState((prev) => restartLevel(prev));
     setStatusNote(`Level ${levelDef.levelNumber} restarted from the beginning.`);
@@ -337,12 +369,126 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   const handleRequestRestart = () => {
     if (!isPlayableBoard) return;
-    if (gameState.moves > 0 && !gameState.isCompleted) {
+    if ((gameState.moves > 0 || gameState.extraBottlesAdded > 0) && !gameState.isCompleted) {
       setPaused(false);
       setRestartConfirmOpen(true);
       return;
     }
     executeRestart();
+  };
+
+  const applyUndoAction = useCallback(
+    (consumeFirst: boolean) => {
+      const undoRes = undoMove(gameState);
+      if (!undoRes.undone) {
+        setStatusNote('Nothing to undo yet.');
+        return;
+      }
+      if (consumeFirst) {
+        const consumed = onUseBooster('undo');
+        if (!consumed.ok) {
+          setPurchasePromptBooster('undo');
+          return;
+        }
+      }
+      soundService.play('undo');
+      soundService.pulseHaptic('light');
+      setHintMove(null);
+      setPouringMove(null);
+      setGameState(undoRes.state);
+      setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
+    },
+    [gameState, onUseBooster],
+  );
+
+  const applyHintAction = useCallback(
+    (consumeFirst: boolean) => {
+      const suggestion = findSuggestedMove(gameState);
+      if (!suggestion) {
+        soundService.play('invalid');
+        setHintMove(null);
+        setStatusNote('No valid pours remain — try Undo, Extra Bottle, or Restart Level.');
+        return;
+      }
+      if (consumeFirst) {
+        const consumed = onUseBooster('hint');
+        if (!consumed.ok) {
+          setPurchasePromptBooster('hint');
+          return;
+        }
+      }
+      soundService.play('hint');
+      soundService.pulseHaptic('light');
+      setHintMove({
+        fromIndex: suggestion.fromIndex,
+        toIndex: suggestion.toIndex,
+      });
+      setStatusNote(
+        `Hint: Pour Bottle ${suggestion.fromIndex + 1} → Bottle ${suggestion.toIndex + 1}.`,
+      );
+    },
+    [gameState, onUseBooster],
+  );
+
+  const applyExtraBottleAction = useCallback(
+    (consumeFirst: boolean) => {
+      const check = canAddExtraBottle(gameState);
+      if (!check.allowed) {
+        soundService.play('invalid');
+        setStatusNote(
+          check.reason === 'limit_reached'
+            ? `Maximum ${MAX_EXTRA_BOTTLES_PER_RUN} extra bottles reached for this round.`
+            : 'Level already completed.',
+        );
+        return;
+      }
+      if (consumeFirst) {
+        const consumed = onUseBooster('extra_bottle');
+        if (!consumed.ok) {
+          setPurchasePromptBooster('extra_bottle');
+          return;
+        }
+      }
+      const addedRes = addExtraBottle(gameState);
+      if (!addedRes.added || addedRes.newBottleIndex === null) {
+        return;
+      }
+      soundService.play('extra_container');
+      soundService.pulseHaptic('medium');
+      setHintMove(null);
+      setGameState(addedRes.state);
+      setStatusNote(
+        `Extra Bottle added (Bottle ${addedRes.newBottleIndex + 1}) · Pour any top liquid inside.`,
+      );
+    },
+    [gameState, onUseBooster],
+  );
+
+  const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
+    if (boosterId === 'undo' && (gameState.isCompleted || gameState.history.length === 0)) {
+      setPurchasePromptBooster(null);
+      return;
+    }
+    if (boosterId === 'hint' && (gameState.isCompleted || !findSuggestedMove(gameState))) {
+      setPurchasePromptBooster(null);
+      setStatusNote('No valid pours remain — no coins spent.');
+      return;
+    }
+    if (boosterId === 'extra_bottle' && !canAddExtraBottle(gameState).allowed) {
+      setPurchasePromptBooster(null);
+      return;
+    }
+
+    const res = onBuyAndUseBooster(boosterId);
+    if (!res.ok) {
+      setStatusNote(res.error ?? 'Could not purchase booster.');
+      return;
+    }
+
+    setPurchasePromptBooster(null);
+    if (boosterId === 'undo') applyUndoAction(false);
+    else if (boosterId === 'hint') applyHintAction(false);
+    else if (boosterId === 'extra_bottle') applyExtraBottleAction(false);
   };
 
   const handleActionSelect = (action: GameActionType) => {
@@ -353,15 +499,15 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         setStatusNote('Level already completed — replay or continue to the next level.');
         return;
       }
-      const res = undoMove(gameState);
-      if (!res.undone) {
+      if (gameState.history.length === 0) {
         setStatusNote('Nothing to undo yet.');
         return;
       }
-      setHintMove(null);
-      setPouringMove(null);
-      setGameState(res.state);
-      setStatusNote(`Move undone · Back to ${res.state.moves} moves.`);
+      if (profile.boosters.undo > 0) {
+        applyUndoAction(true);
+      } else {
+        setPurchasePromptBooster('undo');
+      }
       return;
     }
 
@@ -375,23 +521,32 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       const suggestion = findSuggestedMove(gameState);
       if (!suggestion) {
         setHintMove(null);
-        setStatusNote('No valid pours remain — try Undo or Restart Level.');
+        setStatusNote('No valid pours remain — try Undo, Extra Bottle, or Restart Level.');
         return;
       }
-      setHintMove({
-        fromIndex: suggestion.fromIndex,
-        toIndex: suggestion.toIndex,
-      });
-      setStatusNote(
-        `Hint: Pour Bottle ${suggestion.fromIndex + 1} → Bottle ${suggestion.toIndex + 1}.`,
-      );
+      if (profile.boosters.hint > 0) {
+        applyHintAction(true);
+      } else {
+        setPurchasePromptBooster('hint');
+      }
       return;
     }
 
     if (action === 'extra_container') {
-      setStatusNote(
-        'Extra Bottle boost is reserved for a later milestone — every curated level is solvable as dealt.',
-      );
+      const check = canAddExtraBottle(gameState);
+      if (!check.allowed) {
+        setStatusNote(
+          check.reason === 'limit_reached'
+            ? `Maximum ${MAX_EXTRA_BOTTLES_PER_RUN} extra bottles reached for this round.`
+            : 'Level already completed.',
+        );
+        return;
+      }
+      if (profile.boosters.extra_bottle > 0) {
+        applyExtraBottleAction(true);
+      } else {
+        setPurchasePromptBooster('extra_bottle');
+      }
     }
   };
 
@@ -419,10 +574,12 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         difficulty={levelDef.difficulty}
         moves={gameState.moves}
         coins={profile.coinBalance}
+        masterMuted={profile.settings.masterMuted}
+        onToggleMute={onToggleMasterMute}
         onOpenPause={() => setPaused(true)}
       />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-3.5 sm:gap-4 py-2">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-3.5 sm:gap-4 py-2 animate-screen-enter">
         <GlassPanel
           subtle
           className="px-4 py-2.5 rounded-2xl flex items-center gap-2.5 max-w-xl w-full"
@@ -510,15 +667,19 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       <GameActionDock
         mode="water"
         onActionSelect={handleActionSelect}
-        undoCount={gameState.history.length}
+        boosterCounts={profile.boosters}
         disabledActions={{
           undo:
             !isPlayableBoard ||
             gameState.history.length === 0 ||
             gameState.isCompleted,
-          restart: !isPlayableBoard || (gameState.moves === 0 && !gameState.isCompleted),
+          restart:
+            !isPlayableBoard ||
+            (gameState.moves === 0 &&
+              gameState.extraBottlesAdded === 0 &&
+              !gameState.isCompleted),
           hint: !isPlayableBoard || gameState.isCompleted,
-          extra_container: !isPlayableBoard || gameState.isCompleted,
+          extra_container: !isPlayableBoard || !canAddExtraBottle(gameState).allowed,
         }}
       />
 
@@ -550,7 +711,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       >
         <div className="space-y-4">
           <p className="text-sm text-slate-300 leading-relaxed">
-            This will reset all bottles back to the starting layout and clear your current undo history.
+            This will reset all bottles back to the starting layout and clear your current undo history. Restarting is always free.
           </p>
           <div className="flex flex-col sm:flex-row gap-2.5">
             <GameButton
@@ -573,6 +734,16 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         </div>
       </ModalDialog>
 
+      <BoosterPurchaseModal
+        open={purchasePromptBooster !== null}
+        boosterId={purchasePromptBooster}
+        coinBalance={profile.coinBalance}
+        modeVariant="cyan"
+        actionVerb="buy_and_use"
+        onConfirm={handleConfirmBoosterPurchase}
+        onClose={() => setPurchasePromptBooster(null)}
+      />
+
       <WaterSortVictoryModal
         open={victoryOpen}
         levelNumber={levelDef.levelNumber}
@@ -583,6 +754,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         bestMoves={bestMovesDisplay}
         starsEarned={victoryOutcome?.starsEarned ?? 1}
         coinsAwarded={victoryOutcome?.coinsAwarded ?? 0}
+        firstClearCoinsAwarded={victoryOutcome?.firstClearCoinsAwarded ?? 0}
+        starBonusCoinsAwarded={victoryOutcome?.starBonusCoinsAwarded ?? 0}
         onNextLevel={handleNextLevel}
         onReplay={executeRestart}
         onOpenLevelSelect={() => {

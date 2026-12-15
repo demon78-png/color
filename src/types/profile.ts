@@ -1,7 +1,14 @@
+import type {
+  BoosterInventory,
+  DailyRewardsState,
+  EconomyState,
+  StarChestsState,
+} from './economy';
 import type { GameMode } from './game';
 import type { ModeProgressionState } from './level';
 
 export interface PlayerSettings {
+  masterMuted: boolean;
   soundEnabled: boolean;
   musicEnabled: boolean;
   hapticsEnabled: boolean;
@@ -41,4 +48,8 @@ export interface PlayerProfile {
     ball: ModeProgressionState;
   };
   achievements: Record<string, AchievementProgress>;
+  boosters: BoosterInventory;
+  economy: EconomyState;
+  dailyRewards: DailyRewardsState;
+  starChests: StarChestsState;
 }

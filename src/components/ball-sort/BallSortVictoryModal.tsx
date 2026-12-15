@@ -14,6 +14,8 @@ interface BallSortVictoryModalProps {
   bestMoves: number | null;
   starsEarned: LevelStarRating;
   coinsAwarded: number;
+  firstClearCoinsAwarded?: number;
+  starBonusCoinsAwarded?: number;
   onNextLevel: () => void;
   onReplay: () => void;
   onOpenLevelSelect: () => void;
@@ -30,6 +32,8 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   bestMoves,
   starsEarned,
   coinsAwarded,
+  firstClearCoinsAwarded = 0,
+  starBonusCoinsAwarded = 0,
   onNextLevel,
   onReplay,
   onOpenLevelSelect,
@@ -43,32 +47,43 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
       onClose={onReplay}
     >
       <div className="space-y-5" data-testid="ball-victory-modal">
-        {/* Trophy & Stars */}
+        {/* Trophy & Animated Star Reveal */}
         <div className="flex flex-col items-center gap-3 py-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400/25 to-purple-400/25 border border-amber-300/35 flex items-center justify-center shadow-lg">
+          <div className="w-15 h-15 rounded-2xl bg-gradient-to-br from-amber-400/25 via-purple-400/25 to-indigo-500/25 border border-amber-300/35 flex items-center justify-center shadow-[0_10px_28px_rgba(251,191,36,0.22)]">
             <Trophy className="w-7 h-7 text-amber-300" />
           </div>
 
           <div
-            className="flex items-center gap-2"
+            className="flex items-center gap-2.5"
             aria-label={`${starsEarned} out of 3 stars earned`}
           >
-            {[1, 2, 3].map((s) => (
-              <Star
-                key={s}
-                className={`w-8 h-8 ${
-                  s <= starsEarned
-                    ? 'text-amber-300 fill-amber-300 drop-shadow-[0_0_10px_rgba(252,211,77,0.45)]'
-                    : 'text-slate-500/50'
-                }`}
-              />
-            ))}
+            {[1, 2, 3].map((s) => {
+              const earned = s <= starsEarned;
+              return (
+                <Star
+                  key={s}
+                  style={earned ? { animationDelay: `${(s - 1) * 90}ms` } : undefined}
+                  className={`w-9 h-9 ${
+                    earned
+                      ? 'animate-star-pop text-amber-300 fill-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.5)]'
+                      : 'text-slate-500/45'
+                  }`}
+                />
+              );
+            })}
           </div>
 
           {coinsAwarded > 0 && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
-              <Coins className="w-3.5 h-3.5 text-amber-300" />
-              <span>+{coinsAwarded} First-Clear Coins</span>
+            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
+              <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>
+                +{coinsAwarded} Coins
+                {firstClearCoinsAwarded > 0 && starBonusCoinsAwarded > 0
+                  ? ` (${firstClearCoinsAwarded} Clear + ${starBonusCoinsAwarded} Star Bonus)`
+                  : firstClearCoinsAwarded > 0
+                    ? ' (First Clear)'
+                    : ' (Star Bonus)'}
+              </span>
             </div>
           )}
         </div>
@@ -97,7 +112,7 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
 
         {!nextLevelPlayable && nextLevelNumber !== null && (
           <div className="rounded-2xl bg-purple-500/10 border border-purple-400/25 px-3.5 py-2.5 text-xs text-purple-100/90 leading-relaxed">
-            Level {nextLevelNumber} is now unlocked in your catalog. Playable procedural Ball Sort layouts for Levels 2–500 arrive in Milestone 4.
+            Level {nextLevelNumber} is unlocked in Level Selection.
           </div>
         )}
 

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { soundService } from './audio/soundService';
+import { OfflineIndicator } from './components/shared/OfflineIndicator';
 import { useGameSave } from './hooks/useGameSave';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { AchievementsScreen } from './screens/AchievementsScreen';
@@ -27,6 +29,11 @@ function resolveInitialScreen(): AppScreen {
 export default function App() {
   const {
     profile,
+    saveHealth,
+    saveRevision,
+    lastSavedAtIso,
+    hasValidBackup,
+    conflictInfo,
     statusMessage,
     updateSettings,
     updateDisplayName,
@@ -34,7 +41,17 @@ export default function App() {
     chooseLevel,
     completeWaterLevel,
     completeBallLevel,
+    claimDailyReward,
+    claimStarChest,
+    buyBooster,
+    useBooster,
+    buyAndUseBooster,
     resetLocalProgress,
+    exportSaveData,
+    previewImportSave,
+    applyImportedSave,
+    resolveConflictUseExternal,
+    resolveConflictKeepCurrent,
     dismissStatusMessage,
   } = useGameSave();
 
@@ -44,6 +61,10 @@ export default function App() {
     profile.activeMode,
   );
   const [isPaused, setIsPaused] = useState(false);
+
+  const toggleMasterMute = useCallback(() => {
+    updateSettings({ masterMuted: !profile.settings.masterMuted });
+  }, [profile.settings.masterMuted, updateSettings]);
 
   // Expose live state for automated browser checks and accessibility inspection
   useEffect(() => {
@@ -55,6 +76,46 @@ export default function App() {
       document.body.dataset.state = screen;
     }
   }, [screen, isPaused]);
+
+  // Pause background music cleanly while pause overlay is active
+  useEffect(() => {
+    soundService.configure({}, { isPaused });
+  }, [isPaused]);
+
+  // Unlock Web Audio cleanly on the first user gesture & support [M] mute shortcut
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const unlockOnce = () => {
+      soundService.unlockFromGesture();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onGlobalKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+        return;
+      }
+      if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'm') {
+        toggleMasterMute();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [toggleMasterMute]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -111,12 +172,26 @@ export default function App() {
 
   return (
     <div className="app-backdrop min-h-screen w-full text-slate-100 flex flex-col">
+      <OfflineIndicator />
+
       {statusMessage && (
         <div
           role="status"
-          className="w-full bg-indigo-950/90 border-b border-indigo-400/25 px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-indigo-100"
+          data-testid="global-status-banner"
+          className="w-full bg-indigo-950/90 border-b border-indigo-400/25 px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm text-indigo-100"
         >
-          <span>{statusMessage}</span>
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <span>{statusMessage}</span>
+            {conflictInfo && screen !== 'settings' && (
+              <button
+                type="button"
+                onClick={() => navigateTo('settings')}
+                className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+              >
+                Resolve in Settings
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={dismissStatusMessage}
@@ -133,6 +208,7 @@ export default function App() {
           profile={profile}
           onNavigate={navigateTo}
           onStartMode={handleStartMode}
+          onToggleMasterMute={toggleMasterMute}
         />
       )}
 
@@ -149,10 +225,13 @@ export default function App() {
         <WaterSortScreen
           profile={profile}
           onCompleteLevel={completeWaterLevel}
+          onUseBooster={useBooster}
+          onBuyAndUseBooster={buyAndUseBooster}
           onAdvanceToLevel={(lvl) => chooseLevel('water', lvl)}
           onOpenLevelSelect={() => handleOpenLevelSelect('water')}
           onOpenSettings={() => navigateTo('settings')}
           onReturnMainMenu={() => setScreen('main_menu')}
+          onToggleMasterMute={toggleMasterMute}
           onPauseStateChange={setIsPaused}
         />
       )}
@@ -161,10 +240,13 @@ export default function App() {
         <BallSortScreen
           profile={profile}
           onCompleteLevel={completeBallLevel}
+          onUseBooster={useBooster}
+          onBuyAndUseBooster={buyAndUseBooster}
           onAdvanceToLevel={(lvl) => chooseLevel('ball', lvl)}
           onOpenLevelSelect={() => handleOpenLevelSelect('ball')}
           onOpenSettings={() => navigateTo('settings')}
           onReturnMainMenu={() => setScreen('main_menu')}
+          onToggleMasterMute={toggleMasterMute}
           onPauseStateChange={setIsPaused}
         />
       )}
@@ -188,6 +270,9 @@ export default function App() {
       {screen === 'rewards' && (
         <RewardsScreen
           profile={profile}
+          onClaimDailyReward={claimDailyReward}
+          onClaimStarChest={claimStarChest}
+          onBuyBooster={buyBooster}
           onBack={() => setScreen('main_menu')}
         />
       )}
@@ -210,9 +295,19 @@ export default function App() {
       {screen === 'settings' && (
         <SettingsScreen
           profile={profile}
+          saveHealth={saveHealth}
+          saveRevision={saveRevision}
+          lastSavedAtIso={lastSavedAtIso}
+          hasValidBackup={hasValidBackup}
+          conflictInfo={conflictInfo}
           onBack={handleBackFromSettings}
           onUpdateSettings={updateSettings}
           onResetProfile={resetLocalProgress}
+          onExportSave={exportSaveData}
+          onPreviewImportSave={previewImportSave}
+          onApplyImportedSave={applyImportedSave}
+          onResolveConflictUseExternal={resolveConflictUseExternal}
+          onResolveConflictKeepCurrent={resolveConflictKeepCurrent}
         />
       )}
     </div>

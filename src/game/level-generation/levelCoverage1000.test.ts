@@ -50,9 +50,12 @@ test('exhaustive 1,000-level verification: all 500 Water Sort and 500 Ball Sort 
       assert.equal(def.emptyContainerCount, diff.emptyContainerCount);
     }
 
+    const waterDiff = lvl > 10 ? getDifficultyConfigForLevel('water', lvl) : null;
     const validation = validateGeneratedLevelConfiguration(def.previewContainers, {
       mode: 'water',
       capacity: def.capacity,
+      maxAdjacentSameColor: waterDiff?.maxAdjacentSameColor,
+      minColorTransitions: waterDiff?.minColorTransitions,
     });
     assert.equal(
       validation.valid,
@@ -108,9 +111,12 @@ test('exhaustive 1,000-level verification: all 500 Water Sort and 500 Ball Sort 
       assert.equal(def.emptyContainerCount, diff.emptyContainerCount);
     }
 
+    const ballDiff = lvl > 1 ? getDifficultyConfigForLevel('ball', lvl) : null;
     const validation = validateGeneratedLevelConfiguration(def.previewContainers, {
       mode: 'ball',
       capacity: def.capacity,
+      maxAdjacentSameColor: ballDiff?.maxAdjacentSameColor,
+      minColorTransitions: ballDiff?.minColorTransitions,
     });
     assert.equal(
       validation.valid,

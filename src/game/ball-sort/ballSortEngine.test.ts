@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addExtraTube,
   applyBallMove,
+  canAddExtraTube,
   canMoveBall,
   createInitialBallSortState,
   deselectTube,
   findSuggestedBallMove,
   isBallLevelVictory,
   isTubeCompleted,
+  MAX_EXTRA_TUBES_PER_RUN,
   restartBallLevel,
   selectTube,
   tapTube,
@@ -365,4 +368,47 @@ test('17 & 18. level config validation and playable Level 1 solves completely vi
 
   assert.equal(state.isCompleted, true, 'Curated Ball Sort Level 1 should solve cleanly');
   assert.ok(steps > 0 && steps <= maxSteps);
+});
+
+test('M5: addExtraTube adds empty tube, preserves initialTubes/undo/restart, and caps per-run limit', () => {
+  let state = createInitialBallSortState({
+    levelNumber: 1,
+    capacity: 4,
+    tubes: [
+      ['teal', 'coral', 'gold', 'violet'],
+      ['coral', 'teal', 'violet', 'gold'],
+      [],
+    ],
+  });
+
+  state = applyBallMove(state, 0, 2).state; // violet -> tube 2
+  const extra1 = addExtraTube(state);
+  assert.equal(extra1.added, true);
+  assert.equal(extra1.newTubeIndex, 3);
+  assert.equal(extra1.state.tubes.length, 4);
+  assert.deepEqual(extra1.state.tubes[3], []);
+  assert.equal(extra1.state.extraTubesAdded, 1);
+  assert.equal(extra1.state.initialTubes.length, 3);
+
+  // Move single ball into extra tube, then undo cleanly
+  const movedIntoExtra = applyBallMove(extra1.state, 1, 3); // gold -> tube 3
+  assert.equal(movedIntoExtra.valid, true);
+  const undone = undoBallMove(movedIntoExtra.state);
+  assert.equal(undone.undone, true);
+  assert.equal(undone.state.tubes.length, 4);
+  assert.deepEqual(undone.state.tubes[3], []);
+
+  const extra2 = addExtraTube(undone.state);
+  assert.equal(extra2.added, true);
+  assert.equal(extra2.state.extraTubesAdded, MAX_EXTRA_TUBES_PER_RUN);
+  assert.equal(canAddExtraTube(extra2.state).allowed, false);
+  const extra3 = addExtraTube(extra2.state);
+  assert.equal(extra3.added, false);
+  assert.equal(extra3.reason, 'limit_reached');
+
+  // Restart restores original tube layout
+  const restarted = restartBallLevel(extra2.state);
+  assert.equal(restarted.tubes.length, 3);
+  assert.equal(restarted.extraTubesAdded, 0);
+  assert.equal(restarted.moves, 0);
 });

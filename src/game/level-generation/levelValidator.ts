@@ -9,6 +9,7 @@ export interface LevelValidationRules {
   expectedEmptyCount?: number;
   expectedContainerCount?: number;
   minColorTransitions?: number;
+  maxAdjacentSameColor?: number;
 }
 
 export interface LevelValidationMetrics {
@@ -18,6 +19,7 @@ export interface LevelValidationMetrics {
   distinctColorCount: number;
   totalUnits: number;
   colorTransitions: number;
+  maxAdjacentSameColorObserved: number;
   legalOpeningMoves: number;
   colorCounts: Partial<Record<PuzzleColorId, number>>;
 }
@@ -29,6 +31,38 @@ export interface LevelConfigurationValidationResult {
 }
 
 const VALID_COLOR_IDS = new Set<string>(Object.keys(PUZZLE_PALETTE));
+
+export function getContainerMaxAdjacentSameColor(
+  container: readonly PuzzleColorId[],
+): number {
+  if (container.length === 0) return 0;
+  let maxRun = 1;
+  let currentRun = 1;
+  for (let i = 1; i < container.length; i += 1) {
+    if (container[i] === container[i - 1]) {
+      currentRun += 1;
+      if (currentRun > maxRun) {
+        maxRun = currentRun;
+      }
+    } else {
+      currentRun = 1;
+    }
+  }
+  return maxRun;
+}
+
+export function countMaxAdjacentSameColor(
+  containers: readonly (readonly PuzzleColorId[])[],
+): number {
+  let maxRun = 0;
+  for (const container of containers) {
+    const run = getContainerMaxAdjacentSameColor(container);
+    if (run > maxRun) {
+      maxRun = run;
+    }
+  }
+  return maxRun;
+}
 
 export function countBoardColorTransitions(
   containers: readonly (readonly PuzzleColorId[])[],
@@ -76,6 +110,7 @@ export function validateGeneratedLevelConfiguration(
     expectedEmptyCount,
     expectedContainerCount,
     minColorTransitions,
+    maxAdjacentSameColor,
   } = rules;
 
   const colorCounts: Partial<Record<PuzzleColorId, number>> = {};
@@ -94,6 +129,7 @@ export function validateGeneratedLevelConfiguration(
         distinctColorCount: 0,
         totalUnits: 0,
         colorTransitions: 0,
+        maxAdjacentSameColorObserved: 0,
         legalOpeningMoves: 0,
         colorCounts,
       },
@@ -113,6 +149,7 @@ export function validateGeneratedLevelConfiguration(
           distinctColorCount: Object.keys(colorCounts).length,
           totalUnits,
           colorTransitions: 0,
+          maxAdjacentSameColorObserved: 0,
           legalOpeningMoves: 0,
           colorCounts,
         },
@@ -130,6 +167,7 @@ export function validateGeneratedLevelConfiguration(
           distinctColorCount: Object.keys(colorCounts).length,
           totalUnits,
           colorTransitions: 0,
+          maxAdjacentSameColorObserved: 0,
           legalOpeningMoves: 0,
           colorCounts,
         },
@@ -152,6 +190,7 @@ export function validateGeneratedLevelConfiguration(
           distinctColorCount: Object.keys(colorCounts).length,
           totalUnits,
           colorTransitions: 0,
+          maxAdjacentSameColorObserved: 0,
           legalOpeningMoves: 0,
           colorCounts,
         },
@@ -171,6 +210,7 @@ export function validateGeneratedLevelConfiguration(
             distinctColorCount: Object.keys(colorCounts).length,
             totalUnits,
             colorTransitions: 0,
+            maxAdjacentSameColorObserved: 0,
             legalOpeningMoves: 0,
             colorCounts,
           },
@@ -184,6 +224,7 @@ export function validateGeneratedLevelConfiguration(
 
   const distinctColorCount = Object.keys(colorCounts).length;
   const colorTransitions = countBoardColorTransitions(containers);
+  const maxAdjacentSameColorObserved = countMaxAdjacentSameColor(containers);
   const legalOpeningMoves = countLegalOpeningMoves(mode, containers, capacity);
 
   const metrics: LevelValidationMetrics = {
@@ -193,6 +234,7 @@ export function validateGeneratedLevelConfiguration(
     distinctColorCount,
     totalUnits,
     colorTransitions,
+    maxAdjacentSameColorObserved,
     legalOpeningMoves,
     colorCounts,
   };
@@ -259,6 +301,17 @@ export function validateGeneratedLevelConfiguration(
     return {
       valid: false,
       reason: 'Generated configuration has no legal opening moves.',
+      metrics,
+    };
+  }
+
+  if (
+    maxAdjacentSameColor !== undefined &&
+    maxAdjacentSameColorObserved > maxAdjacentSameColor
+  ) {
+    return {
+      valid: false,
+      reason: `Adjacent identical colour run (${maxAdjacentSameColorObserved}) exceeds maxAdjacentSameColor (${maxAdjacentSameColor}).`,
       metrics,
     };
   }

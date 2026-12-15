@@ -41,6 +41,8 @@ export interface BallSortBoardValidation {
   colorCounts: Partial<Record<PuzzleColorId, number>>;
 }
 
+export const MAX_EXTRA_TUBES_PER_RUN = 2;
+
 export interface BallSortState {
   levelNumber: number;
   capacity: number;
@@ -51,6 +53,7 @@ export interface BallSortState {
   history: BallSortHistoryEntry[];
   isCompleted: boolean;
   lastMove: BallSortMove | null;
+  extraTubesAdded: number;
 }
 
 export interface ApplyBallMoveResult {
@@ -239,6 +242,7 @@ export function createInitialBallSortState(params: {
     history: [],
     isCompleted: isBallLevelVictory(initialTubes, params.capacity),
     lastMove: null,
+    extraTubesAdded: 0,
   };
 }
 
@@ -458,6 +462,56 @@ export function restartBallLevel(state: BallSortState): BallSortState {
     history: [],
     isCompleted: isBallLevelVictory(freshTubes, state.capacity),
     lastMove: null,
+    extraTubesAdded: 0,
+  };
+}
+
+export function canAddExtraTube(state: BallSortState): {
+  allowed: boolean;
+  reason?: 'completed' | 'limit_reached';
+} {
+  if (state.isCompleted) {
+    return { allowed: false, reason: 'completed' };
+  }
+  const currentExtra = state.extraTubesAdded ?? 0;
+  if (currentExtra >= MAX_EXTRA_TUBES_PER_RUN) {
+    return { allowed: false, reason: 'limit_reached' };
+  }
+  return { allowed: true };
+}
+
+export function addExtraTube(state: BallSortState): {
+  state: BallSortState;
+  added: boolean;
+  newTubeIndex: number | null;
+  reason?: 'completed' | 'limit_reached';
+} {
+  const check = canAddExtraTube(state);
+  if (!check.allowed) {
+    return {
+      state,
+      added: false,
+      newTubeIndex: null,
+      reason: check.reason,
+    };
+  }
+
+  const nextTubes = [...cloneTubes(state.tubes), []];
+  const nextHistory = state.history.map((entry) => ({
+    ...entry,
+    tubes: [...cloneTubes(entry.tubes), []],
+  }));
+
+  return {
+    added: true,
+    newTubeIndex: nextTubes.length - 1,
+    state: {
+      ...state,
+      tubes: nextTubes,
+      history: nextHistory,
+      selectedTubeIndex: null,
+      extraTubesAdded: (state.extraTubesAdded ?? 0) + 1,
+    },
   };
 }
 

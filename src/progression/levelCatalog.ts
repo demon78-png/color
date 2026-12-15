@@ -8,6 +8,8 @@ import {
 import {
   getValidatedManifestEntry,
   isLevelInValidatedManifest,
+  isManifestCompatibleForMode,
+  VALIDATED_MANIFEST_VERSION,
 } from '../game/level-generation/validatedManifest';
 import type { GameMode, PuzzleColorId } from '../types/game';
 import type {
@@ -67,6 +69,11 @@ function getCuratedContainers(
   return undefined;
 }
 
+export interface ManifestCheckOptions {
+  activeGeneratorVersion?: string;
+  manifestVersions?: Readonly<Record<GameMode, string>>;
+}
+
 /**
  * Computes scalable level metadata and validated configuration on demand
  * for any level from 1..500 per mode, preserving curated levels untouched
@@ -75,12 +82,27 @@ function getCuratedContainers(
 export function getSeededLevelDefinition(
   mode: GameMode,
   levelNumber: number,
+  manifestOptions: ManifestCheckOptions = {},
 ): SeededLevelDefinition {
   const maxLevels = getTotalLevelsForMode(mode);
   const clampedLevel = Math.max(1, Math.min(maxLevels, Math.floor(levelNumber)));
   const difficultyConfig = getDifficultyConfigForLevel(mode, clampedLevel);
   const seed = buildDeterministicLevelSeed(mode, clampedLevel);
-  const manifestEntry = getValidatedManifestEntry(mode, clampedLevel);
+  const activeVersion =
+    manifestOptions.activeGeneratorVersion ?? getGeneratorVersionForMode(mode);
+  const manifestVersions =
+    manifestOptions.manifestVersions ?? VALIDATED_MANIFEST_VERSION;
+  const manifestCompatible = isManifestCompatibleForMode(
+    mode,
+    activeVersion,
+    manifestVersions,
+  );
+  const manifestEntry = getValidatedManifestEntry(
+    mode,
+    clampedLevel,
+    activeVersion,
+    manifestVersions,
+  );
 
   const curatedContainers = getCuratedContainers(mode, clampedLevel);
   if (curatedContainers) {
@@ -110,9 +132,10 @@ export function getSeededLevelDefinition(
     };
   }
 
-  if (manifestEntry) {
+  if (manifestCompatible && manifestEntry) {
     const generated = generateAndValidateLevel(mode, clampedLevel, seed, {
       knownVerifiedAttempt: manifestEntry.attempt,
+      knownGeneratorVersion: manifestEntry.generatorVersion,
       knownParMoves: manifestEntry.parMoves,
     });
 
@@ -146,12 +169,12 @@ export function getSeededLevelDefinition(
       capacity: CONTAINER_CAPACITY,
       parMoves: manifestEntry.parMoves,
       hasPlayableConfiguration: false,
-      generatorVersion: getGeneratorVersionForMode(mode),
+      generatorVersion: activeVersion,
       generationError: generated.error ?? 'Level configuration failed validation.',
     };
   }
 
-  const cached = getCachedGeneratedLevel(mode, clampedLevel);
+  const cached = getCachedGeneratedLevel(mode, clampedLevel, activeVersion);
   if (cached && cached.ok && cached.containers) {
     return {
       mode,
@@ -182,8 +205,10 @@ export function getSeededLevelDefinition(
     capacity: CONTAINER_CAPACITY,
     parMoves: difficultyConfig.colorCount * 4 + difficultyConfig.parSlackMoves,
     hasPlayableConfiguration: false,
-    generatorVersion: getGeneratorVersionForMode(mode),
-    generationError: 'Level has not passed validation and solvability verification yet.',
+    generatorVersion: activeVersion,
+    generationError: manifestCompatible
+      ? 'Level has not passed validation and solvability verification yet.'
+      : `Validated manifest version (${manifestVersions[mode]}) does not match active generator (${activeVersion}).`,
   };
 }
 
@@ -212,9 +237,11 @@ export async function loadValidatedLevelDefinitionAsync(
     return getSeededLevelDefinition(mode, clampedLevel);
   }
 
-  const manifestEntry = getValidatedManifestEntry(mode, clampedLevel);
+  const activeVersion = getGeneratorVersionForMode(mode);
+  const manifestEntry = getValidatedManifestEntry(mode, clampedLevel, activeVersion);
   const generated = await generateAndValidateLevelAsync(mode, clampedLevel, seed, {
     knownVerifiedAttempt: forceRegenerate ? undefined : manifestEntry?.attempt,
+    knownGeneratorVersion: forceRegenerate ? undefined : manifestEntry?.generatorVersion,
     knownParMoves: forceRegenerate ? undefined : manifestEntry?.parMoves,
     forceRegenerate,
   });
@@ -257,10 +284,14 @@ export async function loadValidatedLevelDefinitionAsync(
 
 /**
  * O(1) availability check: a level is only marked playable when it is a
- * curated puzzle OR has passed M4 validation & solver verification.
- * Does NOT run a synchronous generation/solver loop during Level Select renders.
+ * curated puzzle OR has passed validation & solver verification under the active
+ * generator version (either in a version-matching manifest or runtime cache).
  */
-export function isLevelPlayable(mode: GameMode, levelNumber: number): boolean {
+export function isLevelPlayable(
+  mode: GameMode,
+  levelNumber: number,
+  manifestOptions: ManifestCheckOptions = {},
+): boolean {
   const maxLevels = getTotalLevelsForMode(mode);
   if (!Number.isInteger(levelNumber) || levelNumber < 1 || levelNumber > maxLevels) {
     return false;
@@ -271,10 +302,14 @@ export function isLevelPlayable(mode: GameMode, levelNumber: number): boolean {
   if (mode === 'ball' && levelNumber === 1) {
     return true;
   }
-  if (isLevelInValidatedManifest(mode, levelNumber)) {
+  const activeVersion =
+    manifestOptions.activeGeneratorVersion ?? getGeneratorVersionForMode(mode);
+  const manifestVersions =
+    manifestOptions.manifestVersions ?? VALIDATED_MANIFEST_VERSION;
+  if (isLevelInValidatedManifest(mode, levelNumber, activeVersion, manifestVersions)) {
     return true;
   }
-  return Boolean(getCachedGeneratedLevel(mode, levelNumber)?.ok);
+  return Boolean(getCachedGeneratedLevel(mode, levelNumber, activeVersion)?.ok);
 }
 
 export function resolvePlayableLevel(mode: GameMode, requestedLevel: number): number {

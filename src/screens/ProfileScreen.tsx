@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, User } from 'lucide-react';
+import { soundService } from '../audio/soundService';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
@@ -27,6 +28,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSaveName = (event: React.FormEvent) => {
     event.preventDefault();
     onUpdateDisplayName(nameInput);
+    soundService.play('reward');
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2000);
   };
@@ -40,7 +42,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         onBack={onBack}
       />
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10">
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-5 pb-10 animate-screen-enter">
         {/* Identity & Name Editor */}
         <GlassPanel className="p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

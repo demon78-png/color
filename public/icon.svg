@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="csg-frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#312e81" />
+      <stop offset="100%" stop-color="#1e1b4b" />
+    </linearGradient>
+    <linearGradient id="csg-glass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.38)" />
+      <stop offset="45%" stop-color="rgba(255,255,255,0.10)" />
+      <stop offset="100%" stop-color="rgba(255,255,255,0.24)" />
+    </linearGradient>
+    <radialGradient id="csg-orb" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="55%" stop-color="#f97316" />
+      <stop offset="100%" stop-color="#c2410c" />
+    </radialGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#csg-frame)" stroke="rgba(255,255,255,0.18)" stroke-width="1.5" />
+
+  <g transform="translate(13, 12)">
+    <rect x="4" y="0" width="10" height="4" rx="2" fill="rgba(255,255,255,0.35)" />
+    <path d="M4 5 H14 V10 L17 14 V35 A5 5 0 0 1 12 40 H6 A5 5 0 0 1 1 35 V14 L4 10 Z" fill="rgba(15,23,42,0.55)" stroke="url(#csg-glass)" stroke-width="1.6" />
+    <rect x="2.5" y="29" width="13" height="9.5" rx="3" fill="#06b6d4" />
+    <rect x="2.5" y="21" width="13" height="8" fill="#a855f7" />
+    <rect x="2.5" y="14" width="13" height="7" fill="#ec4899" />
+    <rect x="4" y="14" width="2" height="22" rx="1" fill="rgba(255,255,255,0.35)" />
+  </g>
+
+  <g transform="translate(35, 14)">
+    <rect x="1" y="2" width="16" height="36" rx="8" fill="rgba(15,23,42,0.55)" stroke="url(#csg-glass)" stroke-width="1.6" />
+    <circle cx="9" cy="29" r="5.4" fill="#3b82f6" />
+    <circle cx="7.2" cy="27.2" r="1.6" fill="rgba(255,255,255,0.65)" />
+    <circle cx="9" cy="17" r="5.4" fill="url(#csg-orb)" />
+    <circle cx="7.2" cy="15.2" r="1.6" fill="rgba(255,255,255,0.75)" />
+  </g>
+</svg>

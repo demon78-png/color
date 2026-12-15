@@ -29,27 +29,27 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
     <div className="min-h-screen flex flex-col">
       <TopNavHeader
         title="Select Game Mode"
-        subtitle="Two distinct puzzle engines with separate progression"
+        subtitle="Two distinct puzzle modes with independent progression"
         coins={profile.coinBalance}
         onBack={onBack}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-8 animate-screen-enter">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* WATER SORT CARD */}
-          <GlassPanel className="p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <GlassPanel className="p-6 sm:p-8 flex flex-col justify-between gap-6 transition-colors hover:border-sky-300/25">
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
                     Water Sort
                   </h2>
-                  <p className="text-sm text-sky-300 mt-0.5">
+                  <p className="text-sm text-sky-300 mt-0.5 font-mono-num">
                     Level {profile.progression.water.currentLevel} of{' '}
                     {profile.progression.water.totalConfiguredLevels}
                   </p>
                 </div>
-                <span className="font-mono-num text-sm text-slate-300">
+                <span className="font-mono-num text-sm font-semibold text-amber-200">
                   {waterSummary.totalStars} ★
                 </span>
               </div>
@@ -76,19 +76,19 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
 
               <p className="text-base text-slate-200 leading-relaxed">
-                Sort colored liquids into their matching bottles.
+                Pour matching top liquids across glass bottles until every bottle holds a single color.
               </p>
 
-              <div className="text-xs sm:text-sm text-slate-300/80 flex flex-wrap items-center gap-2">
-                <span>{waterSummary.completedCount} Levels Completed</span>
+              <div className="text-xs sm:text-sm text-slate-300/80 flex flex-wrap items-center gap-2 font-mono-num">
+                <span>{waterSummary.completedCount} Completed</span>
                 <span aria-hidden="true">·</span>
                 <span>{profile.progression.water.highestUnlockedLevel} Unlocked</span>
                 <span aria-hidden="true">·</span>
-                <span>Engine Milestone: M2</span>
+                <span>{waterSummary.maxStars} Max Stars</span>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
               <GameButton
                 variant="cyan"
                 fullWidth
@@ -108,19 +108,19 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
           </GlassPanel>
 
           {/* BALL SORT CARD */}
-          <GlassPanel className="p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <GlassPanel className="p-6 sm:p-8 flex flex-col justify-between gap-6 transition-colors hover:border-purple-300/25">
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
                     Ball Sort
                   </h2>
-                  <p className="text-sm text-purple-300 mt-0.5">
+                  <p className="text-sm text-purple-300 mt-0.5 font-mono-num">
                     Level {profile.progression.ball.currentLevel} of{' '}
                     {profile.progression.ball.totalConfiguredLevels}
                   </p>
                 </div>
-                <span className="font-mono-num text-sm text-slate-300">
+                <span className="font-mono-num text-sm font-semibold text-amber-200">
                   {ballSummary.totalStars} ★
                 </span>
               </div>
@@ -147,19 +147,19 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
 
               <p className="text-base text-slate-200 leading-relaxed">
-                Sort matching colored balls into their correct tubes.
+                Lift and drop glossy spheres one by one into matching or empty vertical tubes.
               </p>
 
-              <div className="text-xs sm:text-sm text-slate-300/80 flex flex-wrap items-center gap-2">
-                <span>{ballSummary.completedCount} Levels Completed</span>
+              <div className="text-xs sm:text-sm text-slate-300/80 flex flex-wrap items-center gap-2 font-mono-num">
+                <span>{ballSummary.completedCount} Completed</span>
                 <span aria-hidden="true">·</span>
                 <span>{profile.progression.ball.highestUnlockedLevel} Unlocked</span>
                 <span aria-hidden="true">·</span>
-                <span>Engine Milestone: M3</span>
+                <span>{ballSummary.maxStars} Max Stars</span>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
               <GameButton
                 variant="violet"
                 fullWidth

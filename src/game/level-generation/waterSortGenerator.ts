@@ -1,6 +1,10 @@
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 import { getDifficultyConfigForLevel, type ModeDifficultyConfig } from './difficultyConfig';
-import { validateGeneratedLevelConfiguration } from './levelValidator';
+import {
+  countMaxAdjacentSameColor,
+  getContainerMaxAdjacentSameColor,
+  validateGeneratedLevelConfiguration,
+} from './levelValidator';
 import { composeAttemptSeed, createSeededRng, WATER_GENERATOR_VERSION } from './seededRandom';
 import {
   encodeCanonicalBoardKey,
@@ -31,71 +35,109 @@ export interface WaterSortGenerationOptions {
   disallowedCanonicalKeys?: ReadonlySet<string>;
 }
 
+function getRunAtSlot(
+  container: readonly PuzzleColorId[],
+  slotIdx: number,
+  color: PuzzleColorId,
+): number {
+  let run = 1;
+  for (let i = slotIdx - 1; i >= 0 && container[i] === color; i -= 1) {
+    run += 1;
+  }
+  for (let i = slotIdx + 1; i < container.length && container[i] === color; i += 1) {
+    run += 1;
+  }
+  return run;
+}
+
 /**
  * Deterministically builds a single Water Sort candidate board for a given
- * attempt seed while obeying color quotas, capacity, and adjacency constraints.
+ * attempt seed by applying `config.mixingPasses` liquid-layer mixing passes
+ * while strictly enforcing `config.maxAdjacentSameColor` without unrestricted
+ * fallbacks. Returns `null` if the candidate cannot satisfy all constraints.
  */
 export function buildWaterSortCandidate(
   attemptSeed: string,
   config: ModeDifficultyConfig,
-): PuzzleColorId[][] {
+): PuzzleColorId[][] | null {
+  if (
+    config.mixingPasses < 1 ||
+    config.maxAdjacentSameColor < 1 ||
+    config.colorCount < 2 ||
+    config.capacity < 2
+  ) {
+    return null;
+  }
+
   const rng = createSeededRng(attemptSeed);
   const selectedColors = rng.shuffle(ALL_PALETTE_COLORS).slice(0, config.colorCount);
 
-  const pool: PuzzleColorId[] = [];
+  // Start from grouped monochrome bottles so every mixing pass performs real dispersion.
+  const bottles: PuzzleColorId[][] = selectedColors.map((color) =>
+    Array.from({ length: config.capacity }, () => color),
+  );
+
+  const slots: Array<{ containerIdx: number; slotIdx: number }> = [];
+  for (let b = 0; b < config.colorCount; b += 1) {
+    for (let s = 0; s < config.capacity; s += 1) {
+      slots.push({ containerIdx: b, slotIdx: s });
+    }
+  }
+
+  // Execute `config.mixingPasses` deterministic Water Sort mixing passes:
+  // 1) Cross-bottle liquid-unit swaps constrained locally by maxAdjacentSameColor.
+  // 2) Vertical bottle layer rotations when adjacency limits remain intact.
   for (let pass = 0; pass < config.mixingPasses; pass += 1) {
-    // Interleave shuffled waves to prevent trivial clustered runs
-    const wave = rng.shuffle(selectedColors);
-    if (pool.length === 0) {
-      for (let copy = 0; copy < config.capacity; copy += 1) {
-        pool.push(...rng.shuffle(wave));
+    const sweepOrder = rng.shuffle(slots);
+    const partnerPool = rng.shuffle(slots);
+
+    for (let i = 0; i < sweepOrder.length; i += 1) {
+      const a = sweepOrder[i];
+      const colorA = bottles[a.containerIdx][a.slotIdx];
+
+      for (let j = 0; j < partnerPool.length; j += 1) {
+        const b = partnerPool[(i + j) % partnerPool.length];
+        if (b.containerIdx === a.containerIdx) continue;
+
+        const colorB = bottles[b.containerIdx][b.slotIdx];
+        if (colorA === colorB) continue;
+
+        const runA = getRunAtSlot(bottles[a.containerIdx], a.slotIdx, colorB);
+        const runB = getRunAtSlot(bottles[b.containerIdx], b.slotIdx, colorA);
+
+        if (
+          runA <= config.maxAdjacentSameColor &&
+          runB <= config.maxAdjacentSameColor
+        ) {
+          bottles[a.containerIdx][a.slotIdx] = colorB;
+          bottles[b.containerIdx][b.slotIdx] = colorA;
+          break;
+        }
+      }
+    }
+
+    // Rotate a shuffled subset of bottle columns to interleave bottom and top liquid layers
+    const bottleIndices = rng.shuffle(
+      Array.from({ length: config.colorCount }, (_, idx) => idx),
+    );
+    const shiftCount = Math.max(1, Math.floor(config.colorCount / 2));
+    for (let k = 0; k < shiftCount; k += 1) {
+      const bottle = bottles[bottleIndices[k]];
+      const rotated = [...bottle.slice(1), bottle[0]];
+      if (getContainerMaxAdjacentSameColor(rotated) <= config.maxAdjacentSameColor) {
+        bottles[bottleIndices[k]] = rotated;
       }
     }
   }
 
-  const remaining = new Map<PuzzleColorId, number>();
-  for (const c of selectedColors) {
-    remaining.set(c, config.capacity);
+  // Strictly reject any candidate that violates maxAdjacentSameColor or remains monochrome
+  if (countMaxAdjacentSameColor(bottles) > config.maxAdjacentSameColor) {
+    return null;
   }
 
-  const bottles: PuzzleColorId[][] = Array.from(
-    { length: config.colorCount },
-    () => [],
-  );
-
-  // Fill layer-by-layer (bottom -> top) selecting valid remaining colors while limiting
-  // identical stacked layers per config.maxAdjacentSameColor
-  for (let slot = 0; slot < config.capacity; slot += 1) {
-    const order = rng.shuffle(
-      Array.from({ length: config.colorCount }, (_, i) => i),
-    );
-    for (const bottleIdx of order) {
-      const bottle = bottles[bottleIdx];
-      const candidates = selectedColors.filter((c) => (remaining.get(c) ?? 0) > 0);
-      const filtered = candidates.filter((c) => {
-        if (bottle.length === 0) return true;
-        let run = 0;
-        for (let k = bottle.length - 1; k >= 0 && bottle[k] === c; k -= 1) {
-          run += 1;
-        }
-        return run < config.maxAdjacentSameColor;
-      });
-      const chosen =
-        filtered.length > 0 ? rng.pick(filtered) : rng.pick(candidates);
-      bottle.push(chosen);
-      remaining.set(chosen, (remaining.get(chosen) ?? 1) - 1);
-    }
-  }
-
-  // Ensure no filled bottle starts pure monochrome
-  for (let b = 0; b < bottles.length; b += 1) {
-    const stack = bottles[b];
-    if (stack.every((c) => c === stack[0])) {
-      const swapTarget = (b + 1) % bottles.length;
-      const topIdx = stack.length - 1;
-      const tmp = bottles[b][topIdx];
-      bottles[b][topIdx] = bottles[swapTarget][0];
-      bottles[swapTarget][0] = tmp;
+  for (const bottle of bottles) {
+    if (bottle.every((c) => c === bottle[0])) {
+      return null;
     }
   }
 
@@ -112,7 +154,7 @@ export function generateValidatedWaterSortLevel(
   options: WaterSortGenerationOptions = {},
 ): GeneratedWaterSortResult {
   const difficultyConfig = getDifficultyConfigForLevel('water', levelNumber);
-  const maxAttempts = options.maxAttempts ?? 40;
+  const maxAttempts = options.maxAttempts ?? 80;
   const startAttempt = options.startingAttempt ?? 1;
   let lastSolvability: SolvabilityReport | null = null;
   let lastReason = 'Unable to generate a validated Water Sort level within attempt budget.';
@@ -121,6 +163,11 @@ export function generateValidatedWaterSortLevel(
     const attempt = startAttempt + offset;
     const attemptSeed = composeAttemptSeed(seed, WATER_GENERATOR_VERSION, attempt);
     const candidate = buildWaterSortCandidate(attemptSeed, difficultyConfig);
+
+    if (!candidate) {
+      lastReason = `Candidate violated maxAdjacentSameColor (${difficultyConfig.maxAdjacentSameColor}) or mixing constraints.`;
+      continue;
+    }
 
     if (options.disallowedCanonicalKeys?.has(encodeCanonicalBoardKey(candidate))) {
       lastReason = 'Duplicate board layout rejected.';
@@ -134,6 +181,7 @@ export function generateValidatedWaterSortLevel(
       expectedEmptyCount: difficultyConfig.emptyContainerCount,
       expectedContainerCount: difficultyConfig.containerCount,
       minColorTransitions: difficultyConfig.minColorTransitions,
+      maxAdjacentSameColor: difficultyConfig.maxAdjacentSameColor,
     });
 
     if (!validation.valid) {

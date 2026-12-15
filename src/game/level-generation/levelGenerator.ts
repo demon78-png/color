@@ -36,8 +36,10 @@ export interface ValidatedGeneratedLevel {
 }
 
 export interface GenerateLevelRequestOptions {
-  /** Skip straight to a pre-validated attempt index (still runs structural validation). */
+  /** Pre-validated attempt index; ONLY used when `knownGeneratorVersion` matches active version. */
   knownVerifiedAttempt?: number;
+  /** Recorded generator version from manifest; mismatched/stale values are rejected. */
+  knownGeneratorVersion?: string;
   knownParMoves?: number;
   maxAttempts?: number;
   solverOptions?: SolverOptions;
@@ -67,8 +69,9 @@ export function clearGeneratedLevelCache(): void {
 export function getCachedGeneratedLevel(
   mode: GameMode,
   levelNumber: number,
+  generatorVersion: string = getGeneratorVersionForMode(mode),
 ): ValidatedGeneratedLevel | undefined {
-  const key = buildLevelCacheKey(mode, levelNumber);
+  const key = buildLevelCacheKey(mode, levelNumber, generatorVersion);
   return validatedLevelCache.get(key);
 }
 
@@ -86,9 +89,9 @@ function setCachedGeneratedLevel(entry: ValidatedGeneratedLevel): void {
 
 /**
  * Generates, validates, and verifies solvability of a procedural level synchronously.
- * When `knownVerifiedAttempt` is supplied from a pre-validated manifest, still runs
- * deterministic construction & structural validation cleanly in < 0.2ms, and can also
- * run full solver verification on demand.
+ * A pre-validated manifest attempt is ONLY used when `knownGeneratorVersion` matches the
+ * active generator version AND passes full structural/adjacency validation; stale or
+ * mismatched manifests never silently supply an unverified board.
  */
 export function generateAndValidateLevel(
   mode: GameMode,
@@ -106,7 +109,12 @@ export function generateAndValidateLevel(
     }
   }
 
+  const hasMatchingManifestVersion =
+    typeof options.knownGeneratorVersion === 'string' &&
+    options.knownGeneratorVersion === generatorVersion;
+
   const isManifestFastPath =
+    hasMatchingManifestVersion &&
     typeof options.knownVerifiedAttempt === 'number' &&
     options.knownVerifiedAttempt >= 1;
 
@@ -118,34 +126,38 @@ export function generateAndValidateLevel(
       mode === 'water'
         ? buildWaterSortCandidate(attemptSeed, difficultyConfig)
         : buildBallSortCandidate(attemptSeed, difficultyConfig);
-    const validation = validateGeneratedLevelConfiguration(containers, {
-      mode,
-      capacity: difficultyConfig.capacity,
-      expectedColorCount: difficultyConfig.colorCount,
-      expectedEmptyCount: difficultyConfig.emptyContainerCount,
-      expectedContainerCount: difficultyConfig.containerCount,
-      minColorTransitions: difficultyConfig.minColorTransitions,
-    });
 
-    if (validation.valid) {
-      const wrapped: ValidatedGeneratedLevel = {
-        ok: true,
+    if (containers) {
+      const validation = validateGeneratedLevelConfiguration(containers, {
         mode,
-        levelNumber,
-        seed,
-        generatorVersion,
-        attemptUsed: attempt,
-        containers,
-        difficultyConfig,
-        parMoves:
-          typeof options.knownParMoves === 'number'
-            ? options.knownParMoves
-            : difficultyConfig.colorCount * 4 + difficultyConfig.parSlackMoves,
-        solvability: null,
-        fromCache: false,
-      };
-      setCachedGeneratedLevel(wrapped);
-      return wrapped;
+        capacity: difficultyConfig.capacity,
+        expectedColorCount: difficultyConfig.colorCount,
+        expectedEmptyCount: difficultyConfig.emptyContainerCount,
+        expectedContainerCount: difficultyConfig.containerCount,
+        minColorTransitions: difficultyConfig.minColorTransitions,
+        maxAdjacentSameColor: difficultyConfig.maxAdjacentSameColor,
+      });
+
+      if (validation.valid) {
+        const wrapped: ValidatedGeneratedLevel = {
+          ok: true,
+          mode,
+          levelNumber,
+          seed,
+          generatorVersion,
+          attemptUsed: attempt,
+          containers,
+          difficultyConfig,
+          parMoves:
+            typeof options.knownParMoves === 'number'
+              ? options.knownParMoves
+              : difficultyConfig.colorCount * 4 + difficultyConfig.parSlackMoves,
+          solvability: null,
+          fromCache: false,
+        };
+        setCachedGeneratedLevel(wrapped);
+        return wrapped;
+      }
     }
   }
 
@@ -174,7 +186,7 @@ export function generateAndValidateLevel(
     containers: result.containers?.map((c) => [...c]),
     difficultyConfig: result.difficultyConfig,
     parMoves:
-      typeof options.knownParMoves === 'number' && result.ok
+      hasMatchingManifestVersion && typeof options.knownParMoves === 'number' && result.ok
         ? options.knownParMoves
         : result.parMoves,
     solvability: result.solvability,
@@ -209,11 +221,16 @@ export async function generateAndValidateLevelAsync(
     }
   }
 
-  if (typeof options.knownVerifiedAttempt === 'number' && options.knownVerifiedAttempt >= 1) {
+  if (
+    typeof options.knownGeneratorVersion === 'string' &&
+    options.knownGeneratorVersion === generatorVersion &&
+    typeof options.knownVerifiedAttempt === 'number' &&
+    options.knownVerifiedAttempt >= 1
+  ) {
     return generateAndValidateLevel(mode, levelNumber, seed, options);
   }
 
-  const maxAttempts = options.maxAttempts ?? 40;
+  const maxAttempts = options.maxAttempts ?? 80;
   let lastResult: ValidatedGeneratedLevel | null = null;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {

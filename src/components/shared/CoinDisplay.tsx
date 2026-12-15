@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatNumber } from '../../utils/format';
 
 interface CoinDisplayProps {
@@ -7,9 +7,23 @@ interface CoinDisplayProps {
 }
 
 export const CoinDisplay: React.FC<CoinDisplayProps> = ({ coins, className = '' }) => {
+  const prevCoinsRef = useRef<number>(coins);
+  const [popping, setPopping] = useState(false);
+
+  useEffect(() => {
+    if (prevCoinsRef.current !== coins) {
+      prevCoinsRef.current = coins;
+      setPopping(true);
+      const timer = window.setTimeout(() => setPopping(false), 260);
+      return () => window.clearTimeout(timer);
+    }
+  }, [coins]);
+
   return (
     <div
-      className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full glass-panel-subtle ${className}`}
+      className={`inline-flex items-center gap-1.5 sm:gap-2 min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-full glass-panel-subtle transition-transform ${
+        popping ? 'animate-coin-pop border-amber-300/40' : ''
+      } ${className}`}
       aria-label={`Coin balance: ${formatNumber(coins)} coins`}
     >
       <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">

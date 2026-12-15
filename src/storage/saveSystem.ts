@@ -1,15 +1,32 @@
 import { createInitialAchievementsMap } from '../achievements/achievementDefinitions';
 import {
+  createInitialBoosterInventory,
+  createInitialDailyRewardsState,
+  createInitialEconomyState,
+  createInitialStarChestsState,
+  MAX_PROCESSED_REWARD_KEYS,
+  MAX_TRANSACTION_HISTORY,
+} from '../economy/economyConfig';
+import {
   createInitialModeProgression,
   TOTAL_BALL_LEVELS,
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
+import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
 import { createDefaultPlayerProfile, DEFAULT_PLAYER_SETTINGS } from '../systems/profileManager';
+import type {
+  BoosterId,
+  DailyRewardsState,
+  EconomyState,
+  EconomyTransaction,
+  StarChestsState,
+} from '../types/economy';
 import type { GameMode } from '../types/game';
 import type { LevelProgressRecord, LevelStarRating, ModeProgressionState } from '../types/level';
 import type { PlayerProfile } from '../types/profile';
 import {
   CURRENT_SAVE_VERSION,
+  type AppMilestoneTag,
   type SaveEnvelopeV1,
   type StorageLoadResult,
   type StorageSaveResult,
@@ -17,11 +34,21 @@ import {
 import { generateLocalPlayerId } from '../utils/id';
 
 export const SAVE_STORAGE_KEY = 'color_sorting_game_save_v1';
+export const SAVE_BACKUP_KEY = 'color_sorting_game_save_v1_backup';
+export const CURRENT_APP_MILESTONE: AppMilestoneTag = 'M7';
 
 export interface StorageAdapter {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+}
+
+export interface SaveWriteOptions {
+  expectedRevision?: number;
+  writerId?: string;
+  forceOverwrite?: boolean;
+  skipIfUnchanged?: boolean;
+  nowIso?: string;
 }
 
 function getBrowserStorageAdapter(): StorageAdapter | null {
@@ -51,6 +78,63 @@ function sanitizeBoolean(value: unknown, fallback: boolean): boolean {
 function sanitizeStars(value: unknown): LevelStarRating {
   if (value === 1 || value === 2 || value === 3) return value;
   return 0;
+}
+
+function sanitizeRevision(value: unknown, fallback: number = 0): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return fallback;
+  }
+  return value;
+}
+
+function hasRecognizableProfileFields(record: Record<string, unknown>): boolean {
+  const keys = [
+    'playerId',
+    'displayName',
+    'coinBalance',
+    'coins',
+    'activeMode',
+    'progression',
+    'statistics',
+    'settings',
+    'boosters',
+    'dailyRewards',
+    'starChests',
+    'achievements',
+    'economy',
+  ];
+  return keys.some((key) => key in record && record[key] !== undefined);
+}
+
+/**
+ * Validates that a parsed JSON value represents a recoverable V1 or legacy V0 save payload
+ * rather than an unrelated/corrupted object.
+ */
+export function hasMinimumValidSaveStructure(parsed: unknown): boolean {
+  if (!isPlainRecord(parsed)) {
+    return false;
+  }
+
+  if (parsed.schemaVersion !== undefined) {
+    if (
+      typeof parsed.schemaVersion !== 'number' ||
+      !Number.isInteger(parsed.schemaVersion) ||
+      parsed.schemaVersion < 0 ||
+      parsed.schemaVersion > CURRENT_SAVE_VERSION
+    ) {
+      return false;
+    }
+  }
+
+  if (parsed.schemaVersion === 1) {
+    return isPlainRecord(parsed.profile) && hasRecognizableProfileFields(parsed.profile);
+  }
+
+  if (isPlainRecord(parsed.profile)) {
+    return hasRecognizableProfileFields(parsed.profile);
+  }
+
+  return hasRecognizableProfileFields(parsed);
 }
 
 function sanitizeModeProgression(
@@ -100,6 +184,151 @@ function sanitizeModeProgression(
   };
 }
 
+function sanitizeBoosters(raw: unknown) {
+  const baseline = createInitialBoosterInventory();
+  if (!isPlainRecord(raw)) return baseline;
+  return {
+    undo: sanitizePositiveInt(raw.undo, baseline.undo),
+    hint: sanitizePositiveInt(raw.hint, baseline.hint),
+    extra_bottle: sanitizePositiveInt(raw.extra_bottle, baseline.extra_bottle),
+    extra_tube: sanitizePositiveInt(raw.extra_tube, baseline.extra_tube),
+  };
+}
+
+function sanitizeBoosterId(value: unknown): BoosterId | undefined {
+  if (
+    value === 'undo' ||
+    value === 'hint' ||
+    value === 'extra_bottle' ||
+    value === 'extra_tube'
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+function sanitizeEconomy(
+  raw: unknown,
+  waterProg: ModeProgressionState,
+  ballProg: ModeProgressionState,
+  claimedChestIds: string[],
+  dailyRewards: DailyRewardsState,
+): EconomyState {
+  const baseline = createInitialEconomyState();
+  const validTransactions: EconomyTransaction[] = [];
+  const keySet = new Set<string>();
+
+  if (isPlainRecord(raw)) {
+    if (Array.isArray(raw.transactions)) {
+      for (const item of raw.transactions) {
+        if (!isPlainRecord(item)) continue;
+        if (typeof item.id !== 'string' || item.id.length === 0) continue;
+        if (item.type !== 'earning' && item.type !== 'spending') continue;
+        if (typeof item.source !== 'string' || typeof item.timestampIso !== 'string') continue;
+        if (typeof item.amount !== 'number' || !Number.isFinite(item.amount) || item.amount <= 0) {
+          continue;
+        }
+        const txn: EconomyTransaction = {
+          id: item.id,
+          amount: Math.floor(item.amount),
+          type: item.type,
+          source: item.source as EconomyTransaction['source'],
+          timestampIso: item.timestampIso,
+          boosterId: sanitizeBoosterId(item.boosterId),
+          rewardId: typeof item.rewardId === 'string' ? item.rewardId : undefined,
+          idempotencyKey:
+            typeof item.idempotencyKey === 'string' ? item.idempotencyKey : undefined,
+        };
+        if (
+          isPlainRecord(item.relatedLevel) &&
+          (item.relatedLevel.mode === 'water' || item.relatedLevel.mode === 'ball') &&
+          typeof item.relatedLevel.levelNumber === 'number'
+        ) {
+          txn.relatedLevel = {
+            mode: item.relatedLevel.mode,
+            levelNumber: Math.max(1, Math.floor(item.relatedLevel.levelNumber)),
+          };
+        }
+        validTransactions.push(txn);
+        if (typeof txn.idempotencyKey === 'string' && txn.idempotencyKey.length > 0) {
+          keySet.add(txn.idempotencyKey);
+        }
+        if (validTransactions.length >= MAX_TRANSACTION_HISTORY) break;
+      }
+    }
+
+    if (Array.isArray(raw.processedRewardKeys)) {
+      for (const key of raw.processedRewardKeys) {
+        if (typeof key === 'string' && key.length > 0) {
+          keySet.add(key);
+        }
+      }
+    }
+  }
+
+  // Ensure completed levels, star chests, and claimed daily dates cannot grant duplicates
+  for (const prog of [waterProg, ballProg]) {
+    for (const rec of Object.values(prog.records)) {
+      if (rec.completed) {
+        keySet.add(`level_first_clear:${prog.mode}:${rec.levelNumber}`);
+        if (rec.stars >= 2) {
+          keySet.add(`level_star_bonus:${prog.mode}:${rec.levelNumber}:tier_2`);
+        }
+        if (rec.stars >= 3) {
+          keySet.add(`level_star_bonus:${prog.mode}:${rec.levelNumber}:tier_3`);
+        }
+      }
+    }
+  }
+  for (const chestId of claimedChestIds) {
+    keySet.add(`star_chest:${chestId}`);
+  }
+  if (dailyRewards.lastClaimDateKey) {
+    keySet.add(`daily_reward:${dailyRewards.lastClaimDateKey}`);
+  }
+
+  return {
+    transactions: validTransactions.length > 0 ? validTransactions : baseline.transactions,
+    processedRewardKeys: Array.from(keySet).slice(-MAX_PROCESSED_REWARD_KEYS),
+  };
+}
+
+function sanitizeDailyRewards(raw: unknown): DailyRewardsState {
+  const baseline = createInitialDailyRewardsState();
+  if (!isPlainRecord(raw)) return baseline;
+  const cycleDayIndex = sanitizePositiveInt(raw.cycleDayIndex, baseline.cycleDayIndex) % 7;
+  const lastClaimedCycleDay =
+    typeof raw.lastClaimedCycleDay === 'number' &&
+    Number.isInteger(raw.lastClaimedCycleDay) &&
+    raw.lastClaimedCycleDay >= 1 &&
+    raw.lastClaimedCycleDay <= 7
+      ? raw.lastClaimedCycleDay
+      : null;
+
+  return {
+    lastClaimDateKey: isValidLocalDateKey(raw.lastClaimDateKey)
+      ? raw.lastClaimDateKey
+      : null,
+    streakCount: sanitizePositiveInt(raw.streakCount, baseline.streakCount),
+    cycleDayIndex,
+    totalClaims: sanitizePositiveInt(raw.totalClaims, baseline.totalClaims),
+    lastClaimedCycleDay,
+  };
+}
+
+function sanitizeStarChests(raw: unknown): StarChestsState {
+  const baseline = createInitialStarChestsState();
+  if (!isPlainRecord(raw) || !Array.isArray(raw.claimedChestIds)) return baseline;
+  const claimedChestIds = Array.from(
+    new Set(
+      raw.claimedChestIds.filter(
+        (id): id is string => typeof id === 'string' && id.trim().length > 0,
+      ),
+    ),
+  );
+  return { claimedChestIds };
+}
+
 export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
   const fallback = createDefaultPlayerProfile();
   if (!isPlainRecord(raw)) return fallback;
@@ -122,6 +351,18 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
   }
 
   const activeMode: GameMode = raw.activeMode === 'ball' ? 'ball' : 'water';
+  const waterProg = sanitizeModeProgression(rawProg.water, 'water');
+  const ballProg = sanitizeModeProgression(rawProg.ball, 'ball');
+  const starChests = sanitizeStarChests(raw.starChests);
+  const dailyRewards = sanitizeDailyRewards(raw.dailyRewards);
+  const boosters = sanitizeBoosters(raw.boosters);
+  const economy = sanitizeEconomy(
+    raw.economy,
+    waterProg,
+    ballProg,
+    starChests.claimedChestIds,
+    dailyRewards,
+  );
 
   return {
     playerId:
@@ -146,6 +387,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
       totalPlayTimeSeconds: sanitizePositiveInt(rawStats.totalPlayTimeSeconds, 0),
     },
     settings: {
+      masterMuted: sanitizeBoolean(rawSettings.masterMuted, DEFAULT_PLAYER_SETTINGS.masterMuted),
       soundEnabled: sanitizeBoolean(rawSettings.soundEnabled, DEFAULT_PLAYER_SETTINGS.soundEnabled),
       musicEnabled: sanitizeBoolean(rawSettings.musicEnabled, DEFAULT_PLAYER_SETTINGS.musicEnabled),
       hapticsEnabled: sanitizeBoolean(rawSettings.hapticsEnabled, DEFAULT_PLAYER_SETTINGS.hapticsEnabled),
@@ -156,10 +398,14 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
       reducedMotion: sanitizeBoolean(rawSettings.reducedMotion, DEFAULT_PLAYER_SETTINGS.reducedMotion),
     },
     progression: {
-      water: sanitizeModeProgression(rawProg.water, 'water'),
-      ball: sanitizeModeProgression(rawProg.ball, 'ball'),
+      water: waterProg,
+      ball: ballProg,
     },
     achievements,
+    boosters,
+    economy,
+    dailyRewards,
+    starChests,
   };
 }
 
@@ -176,7 +422,8 @@ export function migrateSavePayload(parsed: unknown): {
       envelope: {
         schemaVersion: CURRENT_SAVE_VERSION,
         savedAtIso: new Date().toISOString(),
-        appMilestone: 'M1',
+        appMilestone: CURRENT_APP_MILESTONE,
+        saveRevision: 0,
         profile: createDefaultPlayerProfile(),
       },
     };
@@ -188,7 +435,9 @@ export function migrateSavePayload(parsed: unknown): {
       envelope: {
         schemaVersion: 1,
         savedAtIso: typeof parsed.savedAtIso === 'string' ? parsed.savedAtIso : new Date().toISOString(),
-        appMilestone: 'M1',
+        appMilestone: CURRENT_APP_MILESTONE,
+        saveRevision: sanitizeRevision(parsed.saveRevision, 0),
+        lastWriterId: typeof parsed.lastWriterId === 'string' ? parsed.lastWriterId : undefined,
         profile: validateAndSanitizeProfile(parsed.profile),
       },
     };
@@ -211,10 +460,169 @@ export function migrateSavePayload(parsed: unknown): {
     envelope: {
       schemaVersion: 1,
       savedAtIso: new Date().toISOString(),
-      appMilestone: 'M1',
+      appMilestone: CURRENT_APP_MILESTONE,
+      saveRevision: sanitizeRevision(parsed.saveRevision, 0),
+      lastWriterId: typeof parsed.lastWriterId === 'string' ? parsed.lastWriterId : undefined,
       profile: migratedProfile,
     },
   };
+}
+
+function inspectStoredJson(rawJson: string | null): {
+  present: boolean;
+  valid: boolean;
+  rawMilestone?: string;
+  envelope?: SaveEnvelopeV1;
+  migratedFromVersion?: number;
+} {
+  if (rawJson === null) {
+    return { present: false, valid: false };
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!hasMinimumValidSaveStructure(parsed)) {
+      return { present: true, valid: false };
+    }
+    const rawMilestone =
+      isPlainRecord(parsed) && typeof parsed.appMilestone === 'string'
+        ? parsed.appMilestone
+        : undefined;
+    const { envelope, migratedFromVersion } = migrateSavePayload(parsed);
+    return {
+      present: true,
+      valid: true,
+      rawMilestone,
+      envelope,
+      migratedFromVersion,
+    };
+  } catch {
+    return { present: true, valid: false };
+  }
+}
+
+function areJsonValuesEqual(actual: unknown, expected: unknown): boolean {
+  if (Object.is(actual, expected)) {
+    return true;
+  }
+
+  if (
+    typeof actual !== typeof expected ||
+    actual === null ||
+    expected === null
+  ) {
+    return false;
+  }
+
+  if (Array.isArray(actual) || Array.isArray(expected)) {
+    if (!Array.isArray(actual) || !Array.isArray(expected)) {
+      return false;
+    }
+    if (actual.length !== expected.length) {
+      return false;
+    }
+    for (let i = 0; i < expected.length; i++) {
+      if (!areJsonValuesEqual(actual[i], expected[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  if (isPlainRecord(actual) && isPlainRecord(expected)) {
+    const actualKeys = Object.keys(actual);
+    const expectedKeys = Object.keys(expected);
+    if (actualKeys.length !== expectedKeys.length) {
+      return false;
+    }
+    for (const key of expectedKeys) {
+      if (!Object.prototype.hasOwnProperty.call(actual, key)) {
+        return false;
+      }
+      if (!areJsonValuesEqual(actual[key], expected[key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export function verifyPersistedPrimarySave(
+  adapter: StorageAdapter,
+  expected: SaveEnvelopeV1,
+): boolean {
+  try {
+    const readBack = adapter.getItem(SAVE_STORAGE_KEY);
+    if (!readBack) return false;
+    const parsed: unknown = JSON.parse(readBack);
+    if (
+      !isPlainRecord(parsed) ||
+      parsed.schemaVersion !== CURRENT_SAVE_VERSION ||
+      parsed.schemaVersion !== expected.schemaVersion ||
+      !isPlainRecord(parsed.profile)
+    ) {
+      return false;
+    }
+
+    const expectedRevision = sanitizeRevision(expected.saveRevision, 0);
+    const actualRevision = sanitizeRevision(parsed.saveRevision, -1);
+    if (actualRevision !== expectedRevision) {
+      return false;
+    }
+
+    const profile = parsed.profile;
+    if (
+      profile.playerId !== expected.profile.playerId ||
+      profile.coinBalance !== expected.profile.coinBalance
+    ) {
+      return false;
+    }
+
+    if (
+      !isPlainRecord(profile.progression) ||
+      !isPlainRecord(profile.progression.water) ||
+      !isPlainRecord(profile.progression.water.records) ||
+      !isPlainRecord(profile.progression.ball) ||
+      !isPlainRecord(profile.progression.ball.records) ||
+      !isPlainRecord(profile.economy) ||
+      !Array.isArray(profile.economy.transactions) ||
+      !Array.isArray(profile.economy.processedRewardKeys) ||
+      !isPlainRecord(profile.boosters) ||
+      !isPlainRecord(profile.dailyRewards) ||
+      !isPlainRecord(profile.starChests) ||
+      !Array.isArray(profile.starChests.claimedChestIds) ||
+      !isPlainRecord(profile.achievements) ||
+      !isPlainRecord(profile.statistics) ||
+      !isPlainRecord(profile.settings)
+    ) {
+      return false;
+    }
+
+    const expectedJsonProfile: unknown = JSON.parse(JSON.stringify(expected.profile));
+    return areJsonValuesEqual(profile, expectedJsonProfile);
+  } catch {
+    return false;
+  }
+}
+
+export function readSaveEnvelopeFromStorage(
+  adapter: StorageAdapter | null = getBrowserStorageAdapter(),
+): {
+  ok: boolean;
+  envelope?: SaveEnvelopeV1;
+} {
+  if (!adapter) return { ok: false };
+  try {
+    const raw = adapter.getItem(SAVE_STORAGE_KEY);
+    const inspected = inspectStoredJson(raw);
+    if (inspected.valid && inspected.envelope) {
+      return { ok: true, envelope: inspected.envelope };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
 }
 
 export function loadSavedProfile(
@@ -225,82 +633,243 @@ export function loadSavedProfile(
       ok: false,
       source: 'fresh',
       profile: createDefaultPlayerProfile(),
+      saveRevision: 0,
+      hasValidBackup: false,
       warning: 'Local storage is unavailable in this environment; running with in-memory profile.',
     };
   }
 
-  let rawJson: string | null = null;
+  let primaryRaw: string | null = null;
+  let backupRaw: string | null = null;
   try {
-    rawJson = adapter.getItem(SAVE_STORAGE_KEY);
+    primaryRaw = adapter.getItem(SAVE_STORAGE_KEY);
+    backupRaw = adapter.getItem(SAVE_BACKUP_KEY);
   } catch {
     return {
       ok: false,
       source: 'recovered',
       profile: createDefaultPlayerProfile(),
+      saveRevision: 0,
+      hasValidBackup: false,
       warning: 'Unable to read local storage; initialized a clean session profile.',
     };
   }
 
-  if (!rawJson) {
-    const freshProfile = createDefaultPlayerProfile();
-    saveProfileToStorage(freshProfile, adapter);
-    return {
-      ok: true,
-      source: 'fresh',
-      profile: freshProfile,
-    };
-  }
+  const primary = inspectStoredJson(primaryRaw);
+  const backup = inspectStoredJson(backupRaw);
 
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    const { envelope, migratedFromVersion } = migrateSavePayload(parsed);
+  if (primary.valid && primary.envelope) {
+    const env = primary.envelope;
+    const rev = sanitizeRevision(env.saveRevision, 0);
 
-    if (migratedFromVersion !== undefined) {
-      saveProfileToStorage(envelope.profile, adapter);
+    if (primary.migratedFromVersion !== undefined) {
+      const saveRes = saveProfileToStorage(env.profile, adapter, {
+        forceOverwrite: true,
+      });
       return {
         ok: true,
         source: 'migrated',
-        migratedFromVersion,
-        profile: envelope.profile,
+        migratedFromVersion: primary.migratedFromVersion,
+        profile: env.profile,
+        saveRevision: saveRes.ok ? saveRes.saveRevision : rev,
+        savedAtIso: saveRes.savedAtIso ?? env.savedAtIso,
+        lastWriterId: env.lastWriterId,
+        hasValidBackup: backup.valid || Boolean(saveRes.backupWritten),
+        backupSavedAtIso: backup.envelope?.savedAtIso ?? saveRes.savedAtIso,
       };
+    }
+
+    // Seed backup lazily if a valid pre-M7 primary exists without a backup yet
+    let hasValidBackup = backup.valid;
+    let backupSavedAtIso = backup.envelope?.savedAtIso;
+    if (!hasValidBackup) {
+      try {
+        adapter.setItem(SAVE_BACKUP_KEY, JSON.stringify(env));
+        hasValidBackup = true;
+        backupSavedAtIso = env.savedAtIso;
+      } catch {
+        // Non-fatal if backup quota is constrained
+      }
     }
 
     return {
       ok: true,
       source: 'storage',
-      profile: envelope.profile,
-    };
-  } catch {
-    const recoveredProfile = createDefaultPlayerProfile();
-    return {
-      ok: false,
-      source: 'recovered',
-      profile: recoveredProfile,
-      warning: 'Saved data could not be parsed; a fresh profile was prepared safely.',
+      profile: env.profile,
+      saveRevision: rev,
+      savedAtIso: env.savedAtIso,
+      lastWriterId: env.lastWriterId,
+      hasValidBackup,
+      backupSavedAtIso,
     };
   }
+
+  // Primary missing or corrupted: attempt single-pass recovery from valid local backup
+  if (backup.valid && backup.envelope) {
+    const recoveredProfile = backup.envelope.profile;
+    const writeRes = saveProfileToStorage(recoveredProfile, adapter, {
+      forceOverwrite: true,
+    });
+    const rev = writeRes.ok
+      ? writeRes.saveRevision
+      : sanitizeRevision(backup.envelope.saveRevision, 0);
+
+    return {
+      ok: true,
+      source: 'backup_recovered',
+      profile: recoveredProfile,
+      saveRevision: rev,
+      savedAtIso: writeRes.savedAtIso ?? backup.envelope.savedAtIso,
+      lastWriterId: backup.envelope.lastWriterId,
+      hasValidBackup: true,
+      backupSavedAtIso: backup.envelope.savedAtIso,
+      warning: primary.present
+        ? 'Primary local save was corrupted; restored your most recent valid local backup.'
+        : 'Primary local save was missing; restored your most recent valid local backup.',
+    };
+  }
+
+  // Truly fresh install (neither primary nor backup present)
+  if (!primary.present && !backup.present) {
+    const freshProfile = createDefaultPlayerProfile();
+    const saveRes = saveProfileToStorage(freshProfile, adapter, {
+      forceOverwrite: true,
+    });
+    return {
+      ok: true,
+      source: 'fresh',
+      profile: freshProfile,
+      saveRevision: saveRes.ok ? saveRes.saveRevision : 1,
+      savedAtIso: saveRes.savedAtIso ?? freshProfile.createdAtIso,
+      hasValidBackup: Boolean(saveRes.backupWritten),
+      backupSavedAtIso: saveRes.backupWritten ? saveRes.savedAtIso : undefined,
+    };
+  }
+
+  // Both primary and backup are invalid/corrupted — warn clearly without clobbering raw storage
+  const recoveredProfile = createDefaultPlayerProfile();
+  return {
+    ok: false,
+    source: 'recovered',
+    profile: recoveredProfile,
+    saveRevision: 0,
+    hasValidBackup: false,
+    warning: backup.present
+      ? 'Saved data and local backup could not be validated; started a clean session without overwriting existing storage.'
+      : 'Saved data could not be parsed; a fresh profile was prepared safely.',
+  };
 }
 
 export function saveProfileToStorage(
   profile: PlayerProfile,
   adapter: StorageAdapter | null = getBrowserStorageAdapter(),
+  options: SaveWriteOptions = {},
 ): StorageSaveResult {
   if (!adapter) {
-    return { ok: false, error: 'Local storage is unavailable.' };
+    return { ok: false, saveRevision: options.expectedRevision ?? 0, error: 'Local storage is unavailable.' };
   }
+
+  let existingRaw: string | null = null;
+  try {
+    existingRaw = adapter.getItem(SAVE_STORAGE_KEY);
+  } catch {
+    existingRaw = null;
+  }
+
+  const existing = inspectStoredJson(existingRaw);
+  const existingRevision = existing.valid && existing.envelope
+    ? sanitizeRevision(existing.envelope.saveRevision, 0)
+    : 0;
+
+  if (
+    !options.forceOverwrite &&
+    options.expectedRevision !== undefined &&
+    existing.valid &&
+    existing.envelope &&
+    existingRevision > options.expectedRevision
+  ) {
+    return {
+      ok: false,
+      conflictDetected: true,
+      externalRevision: existingRevision,
+      externalSavedAtIso: existing.envelope.savedAtIso,
+      saveRevision: existingRevision,
+      error: 'A newer save was written in another tab or session.',
+    };
+  }
+
+  if (
+    options.skipIfUnchanged &&
+    !options.forceOverwrite &&
+    existing.valid &&
+    existing.envelope &&
+    existing.rawMilestone === CURRENT_APP_MILESTONE &&
+    JSON.stringify(existing.envelope.profile) === JSON.stringify(profile)
+  ) {
+    return {
+      ok: true,
+      skipped: true,
+      verified: true,
+      saveRevision: existingRevision,
+      savedAtIso: existing.envelope.savedAtIso,
+    };
+  }
+
+  const baseRevision =
+    options.expectedRevision !== undefined
+      ? Math.max(options.expectedRevision, existingRevision)
+      : existingRevision;
+  const nextRevision = baseRevision + 1;
+  const nowIso = options.nowIso ?? new Date().toISOString();
 
   const envelope: SaveEnvelopeV1 = {
     schemaVersion: CURRENT_SAVE_VERSION,
-    savedAtIso: new Date().toISOString(),
-    appMilestone: 'M1',
+    savedAtIso: nowIso,
+    appMilestone: CURRENT_APP_MILESTONE,
+    saveRevision: nextRevision,
+    lastWriterId: options.writerId,
     profile,
   };
 
+  let serialized: string;
   try {
-    adapter.setItem(SAVE_STORAGE_KEY, JSON.stringify(envelope));
-    return { ok: true };
+    serialized = JSON.stringify(envelope);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to serialize save profile.';
+    return { ok: false, saveRevision: existingRevision, error: message };
+  }
+
+  try {
+    adapter.setItem(SAVE_STORAGE_KEY, serialized);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Failed to write local save.';
-    return { ok: false, error: message };
+    return { ok: false, saveRevision: existingRevision, error: message };
   }
+
+  const verified = verifyPersistedPrimarySave(adapter, envelope);
+  if (!verified) {
+    return {
+      ok: false,
+      verified: false,
+      saveRevision: existingRevision,
+      error: 'Primary save could not be verified after writing.',
+    };
+  }
+
+  // Only update local backup after verified primary write succeeds
+  let backupWritten = false;
+  try {
+    adapter.setItem(SAVE_BACKUP_KEY, serialized);
+    backupWritten = true;
+  } catch {
+    backupWritten = false;
+  }
+
+  return {
+    ok: true,
+    verified: true,
+    backupWritten,
+    saveRevision: nextRevision,
+    savedAtIso: nowIso,
+  };
 }
