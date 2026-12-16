@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   Gift,
@@ -20,8 +20,12 @@ import { GlassPanel } from '../components/shared/GlassPanel';
 import { PuzzleSvgGradientDefs } from '../components/shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from '../components/water-sort/WaterBottleSvg';
 import { getModeSummaryStats } from '../progression/levelCatalog';
-import { getDailyChallengeStatus } from '../rewards/dailyChallengeService';
-import { getDailyRewardStatus } from '../rewards/dailyRewardsService';
+import {
+  getDailyChallengeStatus,
+  getMsUntilNextLocalMidnight,
+  parseLocalDateKeyAtNoon,
+} from '../rewards/dailyChallengeService';
+import { getDailyRewardStatus, getLocalDateKey } from '../rewards/dailyRewardsService';
 import { getStarChestsOverview } from '../rewards/starChestService';
 import type { AppScreen, GameMode } from '../types/game';
 import type { PlayerProfile } from '../types/profile';
@@ -39,11 +43,39 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   onStartMode,
   onToggleMasterMute,
 }) => {
+  const [todayDateKey, setTodayDateKey] = useState<string>(() => getLocalDateKey());
+
+  useEffect(() => {
+    const syncTodayKey = () => {
+      const latestKey = getLocalDateKey();
+      setTodayDateKey((prev) => (prev === latestKey ? prev : latestKey));
+    };
+
+    const delayMs = Math.min(getMsUntilNextLocalMidnight() + 50, 2_147_483_647);
+    const midnightTimer = window.setTimeout(syncTodayKey, delayMs);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncTodayKey();
+      }
+    };
+
+    window.addEventListener('focus', syncTodayKey);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.removeEventListener('focus', syncTodayKey);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [todayDateKey]);
+
+  const activeNowDate = parseLocalDateKeyAtNoon(todayDateKey) ?? new Date();
   const waterSummary = getModeSummaryStats(profile.progression.water);
   const ballSummary = getModeSummaryStats(profile.progression.ball);
 
-  const dailyStatus = getDailyRewardStatus(profile);
-  const dailyChallengeStatus = getDailyChallengeStatus(profile);
+  const dailyStatus = getDailyRewardStatus(profile, activeNowDate);
+  const dailyChallengeStatus = getDailyChallengeStatus(profile, activeNowDate);
   const starChests = getStarChestsOverview(profile);
   const rewardsReadyCount =
     (dailyStatus.canClaim ? 1 : 0) + starChests.claimableCount;
@@ -374,7 +406,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                   soundService.play('tap');
                   onNavigate(item.screen);
                 }}
-                className="text-left glass-panel-subtle hover:bg-white/10 hover:border-white/18 rounded-2xl p-4 min-h-[76px] flex items-center gap-3.5 transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer"
+                className="text-left glass-panel-subtle hover:bg-white/10 hover:border-white/18 rounded-2xl p-4 min-h-[76px] flex items-center gap-3.5 transition-[transform,background-color,border-color] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer"
               >
                 <div className="w-11 h-11 rounded-2xl bg-white/8 border border-white/10 flex items-center justify-center shrink-0">
                   {item.icon}

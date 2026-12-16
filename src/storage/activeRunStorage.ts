@@ -180,15 +180,7 @@ export function saveActiveWaterRun(
     updatedAtIso: updatedAtIso ?? new Date().toISOString(),
     state: {
       ...state,
-      initialBottles: cloneBottles(state.initialBottles),
-      bottles: cloneBottles(state.bottles),
       selectedBottleIndex: null,
-      history: state.history.map((entry) => ({
-        bottles: cloneBottles(entry.bottles),
-        moves: entry.moves,
-        lastMove: entry.lastMove ? { ...entry.lastMove } : null,
-      })),
-      lastMove: state.lastMove ? { ...state.lastMove } : null,
     },
   };
   return writeRunMap(adapter, map);
@@ -222,15 +214,7 @@ export function saveActiveBallRun(
     updatedAtIso: updatedAtIso ?? new Date().toISOString(),
     state: {
       ...state,
-      initialTubes: cloneTubes(state.initialTubes),
-      tubes: cloneTubes(state.tubes),
       selectedTubeIndex: null,
-      history: state.history.map((entry) => ({
-        tubes: cloneTubes(entry.tubes),
-        moves: entry.moves,
-        lastMove: entry.lastMove ? { ...entry.lastMove } : null,
-      })),
-      lastMove: state.lastMove ? { ...state.lastMove } : null,
     },
   };
   return writeRunMap(adapter, map);

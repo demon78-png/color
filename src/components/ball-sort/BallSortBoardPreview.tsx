@@ -19,7 +19,7 @@ interface BallSortBoardPreviewProps {
   onTubeTap?: (tubeIndex: number) => void;
 }
 
-export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
+export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.memo(({
   containers,
   capacity,
   showColorSymbols,
@@ -106,4 +106,5 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
       })}
     </div>
   );
-};
+});
+BallSortBoardPreview.displayName = 'BallSortBoardPreview';

@@ -615,3 +615,23 @@ test('M10.6: hasAnyValidWaterMove accurately detects dead-end and playable board
   });
   assert.equal(hasAnyValidWaterMove(solved), false);
 });
+
+test('M11: findSuggestedMove solves high-complexity Level 500 hint validly without mutating input state', () => {
+  const def500 = getSeededLevelDefinition('water', 500);
+  assert.ok(def500.previewContainers);
+  const state = createInitialWaterSortState({
+    levelNumber: 500,
+    capacity: def500.capacity,
+    bottles: def500.previewContainers,
+  });
+  const snapshotBefore = JSON.stringify(state.bottles);
+
+  const suggestion = findSuggestedMove(state);
+  assert.ok(suggestion, 'Expected a valid suggested move for Water Sort Level 500');
+  assert.equal(JSON.stringify(state.bottles), snapshotBefore);
+
+  const check = canPour(state.bottles, suggestion.fromIndex, suggestion.toIndex, state.capacity);
+  assert.equal(check.valid, true);
+  assert.equal(check.color, suggestion.color);
+  assert.equal(check.amount, suggestion.amount);
+});

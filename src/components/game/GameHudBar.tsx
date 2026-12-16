@@ -17,7 +17,7 @@ interface GameHudBarProps {
   onOpenPause: () => void;
 }
 
-export const GameHudBar: React.FC<GameHudBarProps> = ({
+export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
   mode,
   levelNumber,
   difficulty,
@@ -100,4 +100,5 @@ export const GameHudBar: React.FC<GameHudBarProps> = ({
       </div>
     </header>
   );
-};
+});
+GameHudBar.displayName = 'GameHudBar';

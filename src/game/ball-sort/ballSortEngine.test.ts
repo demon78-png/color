@@ -439,3 +439,22 @@ test('M10.6: hasAnyValidBallMove accurately detects dead-end and playable boards
   });
   assert.equal(hasAnyValidBallMove(solved), false);
 });
+
+test('M11: findSuggestedBallMove suggests a valid move on Level 500 without mutating input state', () => {
+  const def500 = getSeededLevelDefinition('ball', 500);
+  assert.ok(def500.previewContainers);
+  const state = createInitialBallSortState({
+    levelNumber: 500,
+    capacity: def500.capacity,
+    tubes: def500.previewContainers,
+  });
+  const snapshotBefore = JSON.stringify(state.tubes);
+
+  const suggestion = findSuggestedBallMove(state);
+  assert.ok(suggestion, 'Expected a valid suggested move for Ball Sort Level 500');
+  assert.equal(JSON.stringify(state.tubes), snapshotBefore);
+
+  const check = canMoveBall(state.tubes, suggestion.fromIndex, suggestion.toIndex, state.capacity);
+  assert.equal(check.valid, true);
+  assert.equal(check.color, suggestion.color);
+});

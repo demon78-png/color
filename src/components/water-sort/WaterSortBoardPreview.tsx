@@ -25,7 +25,7 @@ interface WaterSortBoardPreviewProps {
   onBottleTap?: (bottleIndex: number) => void;
 }
 
-export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
+export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React.memo(({
   containers,
   capacity,
   showColorSymbols,
@@ -117,4 +117,5 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
       })}
     </div>
   );
-};
+});
+WaterSortBoardPreview.displayName = 'WaterSortBoardPreview';

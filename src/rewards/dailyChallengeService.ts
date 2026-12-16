@@ -98,6 +98,25 @@ function getWeekdayShort(dateKey: string): string {
   return WEEKDAY_NAMES[date.getDay()];
 }
 
+export function parseLocalDateKeyAtNoon(dateKey: string): Date | null {
+  if (!isValidLocalDateKey(dateKey)) return null;
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+}
+
+export function getMsUntilNextLocalMidnight(now: Date = new Date()): number {
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    0,
+    0,
+    0,
+    0,
+  );
+  return Math.max(0, nextMidnight.getTime() - now.getTime());
+}
+
 export function getSafeDailyChallengeState(profile: PlayerProfile): DailyChallengeState {
   const base = createInitialDailyChallengeState();
   const raw = profile.dailyChallenge;
@@ -310,10 +329,11 @@ export function completeDailyChallengeInProfile(
   profile: PlayerProfile,
   dateKey: string,
   movesUsed: number,
-  nowIso: string = new Date().toISOString(),
+  nowIso?: string,
+  expectedTodayDateKey?: string,
 ): DailyChallengeCompletionOutcome {
+  const safeState = getSafeDailyChallengeState(profile);
   if (!isValidLocalDateKey(dateKey)) {
-    const safeState = getSafeDailyChallengeState(profile);
     return {
       ok: false,
       profile,
@@ -329,8 +349,56 @@ export function completeDailyChallengeInProfile(
     };
   }
 
+  const effectiveNowIso = nowIso ?? new Date().toISOString();
+  let activeTodayKey: string;
+  if (expectedTodayDateKey !== undefined) {
+    if (!isValidLocalDateKey(expectedTodayDateKey)) {
+      return {
+        ok: false,
+        profile,
+        dateKey,
+        coinsAwarded: 0,
+        alreadyClaimedToday: false,
+        streakCount: safeState.streakCount,
+        bestStreak: safeState.bestStreak,
+        totalCompleted: safeState.totalCompleted,
+        achievementCoinsAwarded: 0,
+        newlyUnlockedAchievements: [],
+        error: 'Invalid active calendar date key.',
+      };
+    }
+    activeTodayKey = expectedTodayDateKey;
+  } else if (nowIso !== undefined) {
+    const parsedNow = new Date(nowIso);
+    activeTodayKey = Number.isNaN(parsedNow.getTime())
+      ? getLocalDateKey()
+      : getLocalDateKey(parsedNow);
+  } else {
+    activeTodayKey = getLocalDateKey();
+  }
+
+  if (dateKey !== activeTodayKey) {
+    const dayDiff = diffLocalCalendarDays(dateKey, activeTodayKey);
+    return {
+      ok: false,
+      profile,
+      dateKey,
+      coinsAwarded: 0,
+      alreadyClaimedToday: false,
+      streakCount: safeState.streakCount,
+      bestStreak: safeState.bestStreak,
+      totalCompleted: safeState.totalCompleted,
+      achievementCoinsAwarded: 0,
+      newlyUnlockedAchievements: [],
+      error:
+        dayDiff > 0
+          ? 'This Daily Challenge expired at local midnight and can no longer be credited for today.'
+          : 'This Daily Challenge is for a future local date and cannot be claimed early.',
+    };
+  }
+
   const safeMoves = Math.max(1, Math.floor(movesUsed));
-  const currentState = getSafeDailyChallengeState(profile);
+  const currentState = safeState;
   const idempotencyKey = `daily_challenge:${dateKey}`;
   const alreadyCompleted =
     currentState.lastCompletedDateKey === dateKey ||
@@ -340,7 +408,7 @@ export function completeDailyChallengeInProfile(
   if (alreadyCompleted) {
     const updatedReplayProfile: PlayerProfile = {
       ...profile,
-      lastActiveIso: nowIso,
+      lastActiveIso: effectiveNowIso,
       statistics: {
         ...profile.statistics,
         totalMovesMade: profile.statistics.totalMovesMade + safeMoves,
@@ -389,13 +457,13 @@ export function completeDailyChallengeInProfile(
         : Math.min(target, Math.max(nextAchievements.daily_streak_7.progress, nextStreak)),
       unlocked,
       unlockedAtIso:
-        nextAchievements.daily_streak_7.unlockedAtIso ?? (unlocked ? nowIso : null),
+        nextAchievements.daily_streak_7.unlockedAtIso ?? (unlocked ? effectiveNowIso : null),
     };
   }
 
   let updatedProfile: PlayerProfile = {
     ...profile,
-    lastActiveIso: nowIso,
+    lastActiveIso: effectiveNowIso,
     statistics: {
       ...profile.statistics,
       totalMovesMade: profile.statistics.totalMovesMade + safeMoves,
@@ -416,14 +484,14 @@ export function completeDailyChallengeInProfile(
     source: 'daily_challenge',
     rewardId: dateKey,
     idempotencyKey,
-    nowIso,
+    nowIso: effectiveNowIso,
   });
   if (coinResult.ok) {
     updatedProfile = coinResult.profile;
     coinsAwarded = DAILY_CHALLENGE_COIN_REWARD;
   }
 
-  const achPayout = payoutUnlockedAchievements(updatedProfile, nowIso);
+  const achPayout = payoutUnlockedAchievements(updatedProfile, effectiveNowIso);
   updatedProfile = achPayout.profile;
 
   return {

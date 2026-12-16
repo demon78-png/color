@@ -53,7 +53,7 @@ export const AchievementsScreen: React.FC<AchievementsScreenProps> = ({
 
           <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-indigo-400 transition-all duration-300"
+              className="h-full rounded-full bg-gradient-to-r from-amber-400 to-indigo-400 transition-[width] duration-300"
               style={{ width: `${overallPercent}%` }}
             />
           </div>
@@ -109,7 +109,7 @@ export const AchievementsScreen: React.FC<AchievementsScreenProps> = ({
                   </div>
                   <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
+                      className={`h-full rounded-full transition-[width] duration-300 ${
                         unlocked ? 'bg-amber-300' : 'bg-indigo-400'
                       }`}
                       style={{ width: `${percent}%` }}

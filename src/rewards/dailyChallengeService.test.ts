@@ -10,6 +10,8 @@ import {
   getDailyChallengeDefinition,
   getDailyChallengeModeForDateKey,
   getDailyChallengeStatus,
+  getMsUntilNextLocalMidnight,
+  parseLocalDateKeyAtNoon,
 } from './dailyChallengeService';
 
 describe('dailyChallengeService', () => {
@@ -135,5 +137,84 @@ describe('dailyChallengeService', () => {
     assert.equal(status.bestStreak, 7);
     assert.equal(status.recentDays.length, 7);
     assert.equal(status.recentDays[6]?.completed, true);
+  });
+
+  it('rejects stale/expired and future challenge date keys after local midnight rollover while preserving prior history', () => {
+    const profile = createDefaultPlayerProfile('2026-08-15T10:00:00.000Z');
+    const day1 = completeDailyChallengeInProfile(
+      profile,
+      '2026-08-15',
+      21,
+      '2026-08-15T23:50:00.000Z',
+      '2026-08-15',
+    );
+    assert.equal(day1.ok, true);
+    const coinsAfterDay1 = day1.profile.coinBalance;
+
+    // Attempting to credit yesterday's board after local midnight rolled to 2026-08-16 must fail cleanly
+    const expired = completeDailyChallengeInProfile(
+      day1.profile,
+      '2026-08-15',
+      18,
+      '2026-08-16T00:02:00.000Z',
+      '2026-08-16',
+    );
+    assert.equal(expired.ok, false);
+    assert.equal(expired.coinsAwarded, 0);
+    assert.equal(expired.profile.coinBalance, coinsAfterDay1);
+    assert.match(expired.error ?? '', /expired at local midnight/i);
+
+    // Attempting to claim tomorrow's board early must also fail cleanly
+    const future = completeDailyChallengeInProfile(
+      day1.profile,
+      '2026-08-17',
+      15,
+      '2026-08-16T10:00:00.000Z',
+      '2026-08-16',
+    );
+    assert.equal(future.ok, false);
+    assert.equal(future.coinsAwarded, 0);
+    assert.equal(future.profile.coinBalance, coinsAfterDay1);
+    assert.match(future.error ?? '', /future local date/i);
+
+    // Completing today's rolled-over board still continues streak = 2 and keeps previous day intact
+    const day2StatusBefore = getDailyChallengeStatus(
+      day1.profile,
+      new Date(2026, 7, 16, 0, 5, 0),
+    );
+    assert.equal(day2StatusBefore.todayKey, '2026-08-16');
+    assert.equal(day2StatusBefore.completedToday, false);
+    assert.equal(day2StatusBefore.streakCount, 1);
+
+    const day2 = completeDailyChallengeInProfile(
+      day1.profile,
+      '2026-08-16',
+      20,
+      '2026-08-16T00:10:00.000Z',
+      '2026-08-16',
+    );
+    assert.equal(day2.ok, true);
+    assert.equal(day2.coinsAwarded, 50);
+    assert.equal(day2.streakCount, 2);
+    assert.equal(day2.totalCompleted, 2);
+    assert.deepEqual(day2.profile.dailyChallenge?.completedDateKeys, [
+      '2026-08-15',
+      '2026-08-16',
+    ]);
+  });
+
+  it('computes accurate local-midnight rollover delays and validates date-key parsing', () => {
+    const justBeforeMidnight = new Date(2026, 7, 15, 23, 59, 45, 500);
+    assert.equal(getMsUntilNextLocalMidnight(justBeforeMidnight), 14_500);
+
+    const parsed = parseLocalDateKeyAtNoon('2026-08-15');
+    assert.ok(parsed);
+    assert.equal(parsed.getFullYear(), 2026);
+    assert.equal(parsed.getMonth(), 7);
+    assert.equal(parsed.getDate(), 15);
+    assert.equal(parsed.getHours(), 12);
+
+    assert.equal(parseLocalDateKeyAtNoon('2026-02-30'), null);
+    assert.equal(parseLocalDateKeyAtNoon('bad-date'), null);
   });
 });

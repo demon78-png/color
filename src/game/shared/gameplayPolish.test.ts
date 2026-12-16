@@ -7,6 +7,7 @@ import {
   findNearestMatchingLevelPage,
   formatAchievementUnlockSummary,
   getLiveStarPace,
+  HintMoveCache,
   isTextEntryTarget,
   parseGameplayShortcut,
   parsePauseKeyAction,
@@ -189,4 +190,29 @@ test('M10.7: resolveArrowNavigationIndex navigates circularly across up to 14 co
   assert.equal(resolveArrowNavigationIndex('ArrowLeft', 11, 14), 10);
   assert.equal(resolveArrowNavigationIndex('Enter', 3, 14), null);
   assert.equal(resolveArrowNavigationIndex('ArrowRight', 0, 0), null);
+});
+
+test('M11: HintMoveCache preserves LRU entries, caches null dead-ends, and clears cleanly', () => {
+  const cache = new HintMoveCache<{ fromIndex: number; toIndex: number }>(2);
+  assert.deepEqual(cache.get('k1'), { hit: false, move: null });
+
+  cache.set('k1', { fromIndex: 0, toIndex: 2 });
+  cache.set('k2', null);
+  assert.equal(cache.size, 2);
+
+  // Accessing k1 refreshes recency so k2 becomes least-recently used
+  assert.deepEqual(cache.get('k1'), { hit: true, move: { fromIndex: 0, toIndex: 2 } });
+  assert.deepEqual(cache.get('k2'), { hit: true, move: null });
+  // Access k1 again so k2 is oldest
+  assert.deepEqual(cache.get('k1'), { hit: true, move: { fromIndex: 0, toIndex: 2 } });
+
+  cache.set('k3', { fromIndex: 1, toIndex: 3 });
+  assert.equal(cache.size, 2);
+  assert.deepEqual(cache.get('k2'), { hit: false, move: null });
+  assert.deepEqual(cache.get('k1'), { hit: true, move: { fromIndex: 0, toIndex: 2 } });
+  assert.deepEqual(cache.get('k3'), { hit: true, move: { fromIndex: 1, toIndex: 3 } });
+
+  cache.clear();
+  assert.equal(cache.size, 0);
+  assert.deepEqual(cache.get('k1'), { hit: false, move: null });
 });

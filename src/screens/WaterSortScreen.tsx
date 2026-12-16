@@ -42,6 +42,7 @@ import { hasOpenModal } from '../components/shared/modalFocus';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
 import {
   getLiveStarPace,
+  HintMoveCache,
   parseGameplayShortcut,
   parsePauseKeyAction,
   resolveArrowNavigationIndex,
@@ -177,9 +178,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const recordedWinForRunRef = useRef<boolean>(false);
-  const hintCacheRef = useRef<{ key: string; move: WaterSortMove | null } | null>(
-    null,
-  );
+  const hintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
   const gameStateRef = useRef<WaterSortState>(gameState);
   gameStateRef.current = gameState;
 
@@ -208,21 +207,30 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   useEffect(() => {
     if (!isPlayableBoard) return;
-    if (gameState.isCompleted) {
+    const current = gameStateRef.current;
+    if (current.isCompleted) {
       clearActiveRun('water');
       return;
     }
-    if (gameState.moves > 0 || gameState.extraBottlesAdded > 0) {
+    if (current.moves > 0 || current.extraBottlesAdded > 0) {
       saveActiveWaterRun({
         playerId: profile.playerId,
         slot: 'water',
         seed: levelDef.seed,
-        state: gameState,
+        state: current,
       });
     } else {
       clearActiveRun('water');
     }
-  }, [gameState, isPlayableBoard, levelDef.seed, profile.playerId]);
+  }, [
+    gameState.bottles,
+    gameState.extraBottlesAdded,
+    gameState.isCompleted,
+    gameState.moves,
+    isPlayableBoard,
+    levelDef.seed,
+    profile.playerId,
+  ]);
 
   const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
     active:
@@ -319,17 +327,22 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   );
 
   const hasValidMoves = useMemo(
-    () => (isPlayableBoard && !gameState.isCompleted ? hasAnyValidWaterMove(gameState) : true),
-    [gameState, isPlayableBoard],
+    () =>
+      isPlayableBoard && !gameState.isCompleted
+        ? hasAnyValidWaterMove(gameStateRef.current)
+        : true,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gameState.bottles, gameState.capacity, gameState.isCompleted, isPlayableBoard],
   );
 
   const getCachedSuggestedMove = useCallback((state: WaterSortState): WaterSortMove | null => {
     const key = encodeWaterBoardLayoutKey(state);
-    if (hintCacheRef.current?.key === key) {
-      return hintCacheRef.current.move;
+    const cached = hintCacheRef.current.get(key);
+    if (cached.hit) {
+      return cached.move;
     }
     const move = findSuggestedMove(state);
-    hintCacheRef.current = { key, move };
+    hintCacheRef.current.set(key, move);
     return move;
   }, []);
 
@@ -484,7 +497,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   const applyUndoAction = useCallback(
     (consumeFirst: boolean) => {
-      const undoRes = undoMove(gameState);
+      const undoRes = undoMove(gameStateRef.current);
       if (!undoRes.undone) {
         setStatusNote('Nothing to undo yet.');
         return;
@@ -503,12 +516,12 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setGameState(undoRes.state);
       setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
     },
-    [gameState, onUseBooster],
+    [onUseBooster],
   );
 
   const applyHintAction = useCallback(
     (consumeFirst: boolean) => {
-      const suggestion = getCachedSuggestedMove(gameState);
+      const suggestion = getCachedSuggestedMove(gameStateRef.current);
       if (!suggestion) {
         soundService.play('invalid');
         setHintMove(null);
@@ -532,12 +545,13 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         `Hint: Pour Bottle ${suggestion.fromIndex + 1} → Bottle ${suggestion.toIndex + 1}.`,
       );
     },
-    [gameState, getCachedSuggestedMove, onUseBooster],
+    [getCachedSuggestedMove, onUseBooster],
   );
 
   const applyExtraBottleAction = useCallback(
     (consumeFirst: boolean) => {
-      const check = canAddExtraBottle(gameState);
+      const current = gameStateRef.current;
+      const check = canAddExtraBottle(current);
       if (!check.allowed) {
         soundService.play('invalid');
         setStatusNote(
@@ -554,7 +568,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           return;
         }
       }
-      const addedRes = addExtraBottle(gameState);
+      const addedRes = addExtraBottle(current);
       if (!addedRes.added || addedRes.newBottleIndex === null) {
         return;
       }
@@ -566,20 +580,21 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         `Extra Bottle added (Bottle ${addedRes.newBottleIndex + 1}) · Pour any top liquid inside.`,
       );
     },
-    [gameState, onUseBooster],
+    [onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
-    if (boosterId === 'undo' && (gameState.isCompleted || gameState.history.length === 0)) {
+    const current = gameStateRef.current;
+    if (boosterId === 'undo' && (current.isCompleted || current.history.length === 0)) {
       setPurchasePromptBooster(null);
       return;
     }
-    if (boosterId === 'hint' && (gameState.isCompleted || !getCachedSuggestedMove(gameState))) {
+    if (boosterId === 'hint' && (current.isCompleted || !getCachedSuggestedMove(current))) {
       setPurchasePromptBooster(null);
       setStatusNote('No valid pours remain — no coins spent.');
       return;
     }
-    if (boosterId === 'extra_bottle' && !canAddExtraBottle(gameState).allowed) {
+    if (boosterId === 'extra_bottle' && !canAddExtraBottle(current).allowed) {
       setPurchasePromptBooster(null);
       return;
     }
@@ -596,64 +611,80 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     else if (boosterId === 'extra_bottle') applyExtraBottleAction(false);
   };
 
-  const handleActionSelect = (action: GameActionType) => {
-    if (!isPlayableBoard) return;
+  const handleRequestRestartRef = useRef<() => void>(() => {});
+  handleRequestRestartRef.current = handleRequestRestart;
 
-    if (action === 'undo') {
-      if (gameState.isCompleted) {
-        setStatusNote('Level already completed — replay or continue to the next level.');
+  const handleActionSelect = useCallback(
+    (action: GameActionType) => {
+      if (!isPlayableBoard) return;
+      const current = gameStateRef.current;
+
+      if (action === 'undo') {
+        if (current.isCompleted) {
+          setStatusNote('Level already completed — replay or continue to the next level.');
+          return;
+        }
+        if (current.history.length === 0) {
+          setStatusNote('Nothing to undo yet.');
+          return;
+        }
+        if (profile.boosters.undo > 0) {
+          applyUndoAction(true);
+        } else {
+          setPurchasePromptBooster('undo');
+        }
         return;
       }
-      if (gameState.history.length === 0) {
-        setStatusNote('Nothing to undo yet.');
+
+      if (action === 'restart') {
+        handleRequestRestartRef.current();
         return;
       }
-      if (profile.boosters.undo > 0) {
-        applyUndoAction(true);
-      } else {
-        setPurchasePromptBooster('undo');
-      }
-      return;
-    }
 
-    if (action === 'restart') {
-      handleRequestRestart();
-      return;
-    }
-
-    if (action === 'hint') {
-      if (gameState.isCompleted) return;
-      const suggestion = getCachedSuggestedMove(gameState);
-      if (!suggestion) {
-        setHintMove(null);
-        setStatusNote('No valid pours remain — try Undo, Extra Bottle, or Restart Level.');
+      if (action === 'hint') {
+        if (current.isCompleted) return;
+        const suggestion = getCachedSuggestedMove(current);
+        if (!suggestion) {
+          setHintMove(null);
+          setStatusNote('No valid pours remain — try Undo, Extra Bottle, or Restart Level.');
+          return;
+        }
+        if (profile.boosters.hint > 0) {
+          applyHintAction(true);
+        } else {
+          setPurchasePromptBooster('hint');
+        }
         return;
       }
-      if (profile.boosters.hint > 0) {
-        applyHintAction(true);
-      } else {
-        setPurchasePromptBooster('hint');
-      }
-      return;
-    }
 
-    if (action === 'extra_container') {
-      const check = canAddExtraBottle(gameState);
-      if (!check.allowed) {
-        setStatusNote(
-          check.reason === 'limit_reached'
-            ? `Maximum ${MAX_EXTRA_BOTTLES_PER_RUN} extra bottles reached for this round.`
-            : 'Level already completed.',
-        );
-        return;
+      if (action === 'extra_container') {
+        const check = canAddExtraBottle(current);
+        if (!check.allowed) {
+          setStatusNote(
+            check.reason === 'limit_reached'
+              ? `Maximum ${MAX_EXTRA_BOTTLES_PER_RUN} extra bottles reached for this round.`
+              : 'Level already completed.',
+          );
+          return;
+        }
+        if (profile.boosters.extra_bottle > 0) {
+          applyExtraBottleAction(true);
+        } else {
+          setPurchasePromptBooster('extra_bottle');
+        }
       }
-      if (profile.boosters.extra_bottle > 0) {
-        applyExtraBottleAction(true);
-      } else {
-        setPurchasePromptBooster('extra_bottle');
-      }
-    }
-  };
+    },
+    [
+      applyExtraBottleAction,
+      applyHintAction,
+      applyUndoAction,
+      getCachedSuggestedMove,
+      isPlayableBoard,
+      profile.boosters.extra_bottle,
+      profile.boosters.hint,
+      profile.boosters.undo,
+    ],
+  );
 
   const nextLevelNumber =
     activeLevelNumber < TOTAL_WATER_LEVELS ? activeLevelNumber + 1 : null;
@@ -748,6 +779,30 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     victoryOutcome?.profile.progression.water.records[activeLevelNumber]?.bestMoves ??
     savedLevelRecord.bestMoves;
   const starPace = getLiveStarPace(gameState.moves, levelDef.parMoves);
+  const canAddExtra = canAddExtraBottle(gameState).allowed;
+  const dockDisabledActions = useMemo(
+    () => ({
+      undo:
+        !isPlayableBoard ||
+        gameState.history.length === 0 ||
+        gameState.isCompleted,
+      restart:
+        !isPlayableBoard ||
+        (gameState.moves === 0 &&
+          gameState.extraBottlesAdded === 0 &&
+          !gameState.isCompleted),
+      hint: !isPlayableBoard || gameState.isCompleted,
+      extra_container: !isPlayableBoard || !canAddExtra,
+    }),
+    [
+      canAddExtra,
+      gameState.extraBottlesAdded,
+      gameState.history.length,
+      gameState.isCompleted,
+      gameState.moves,
+      isPlayableBoard,
+    ],
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -762,7 +817,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         onOpenPause={() => setPaused(true)}
       />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-3.5 sm:gap-4 py-2 animate-screen-enter">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-2.5 sm:gap-3 py-1.5 animate-screen-enter">
         <GlassPanel
           subtle
           className="px-4 py-2.5 rounded-2xl flex items-center gap-2.5 max-w-xl w-full"
@@ -817,7 +872,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           </GlassPanel>
         )}
 
-        <GlassPanel className="w-full px-3 sm:px-8 py-5 sm:py-8">
+        <GlassPanel className="w-full px-3 sm:px-8 py-3.5 sm:py-4">
           {isPlayableBoard ? (
             <>
               <WaterSortBoardPreview
@@ -907,19 +962,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         mode="water"
         onActionSelect={handleActionSelect}
         boosterCounts={profile.boosters}
-        disabledActions={{
-          undo:
-            !isPlayableBoard ||
-            gameState.history.length === 0 ||
-            gameState.isCompleted,
-          restart:
-            !isPlayableBoard ||
-            (gameState.moves === 0 &&
-              gameState.extraBottlesAdded === 0 &&
-              !gameState.isCompleted),
-          hint: !isPlayableBoard || gameState.isCompleted,
-          extra_container: !isPlayableBoard || !canAddExtraBottle(gameState).allowed,
-        }}
+        disabledActions={dockDisabledActions}
       />
 
       <PauseMenuModal

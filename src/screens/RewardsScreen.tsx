@@ -214,7 +214,7 @@ export const RewardsScreen: React.FC<RewardsScreenProps> = ({
                   key={definition.dayNumber}
                   data-testid={`daily-day-${definition.dayNumber}`}
                   data-state={state}
-                  className={`rounded-2xl p-3 border flex flex-col justify-between gap-2 transition-all ${
+                  className={`rounded-2xl p-3 border flex flex-col justify-between gap-2 transition-colors ${
                     isClaimable
                       ? 'bg-indigo-500/20 border-indigo-400/60 shadow-[0_0_20px_rgba(99,102,241,0.22)]'
                       : isClaimed
@@ -293,7 +293,7 @@ export const RewardsScreen: React.FC<RewardsScreenProps> = ({
               </div>
               <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-400 to-sky-400 transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-amber-400 to-sky-400 transition-[width] duration-300"
                   style={{ width: `${starChests.nextChest.progressPercent}%` }}
                 />
               </div>
@@ -351,7 +351,7 @@ export const RewardsScreen: React.FC<RewardsScreenProps> = ({
                   <div className="space-y-2">
                     <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-amber-300 transition-all"
+                        className="h-full rounded-full bg-amber-300 transition-[width] duration-300"
                         style={{ width: `${progressPercent}%` }}
                       />
                     </div>

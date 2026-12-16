@@ -15,7 +15,7 @@ interface GameActionDockProps {
   boosterCounts?: BoosterInventory;
 }
 
-export const GameActionDock: React.FC<GameActionDockProps> = ({
+export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
   mode,
   onActionSelect,
   disabledActions,
@@ -52,7 +52,7 @@ export const GameActionDock: React.FC<GameActionDockProps> = ({
     actions.length === 3 ? 'grid-cols-3' : actions.length === 2 ? 'grid-cols-2' : 'grid-cols-4';
 
   return (
-    <div className="w-full max-w-xl mx-auto px-3 sm:px-4 pb-4 sm:pb-5 pt-2">
+    <div className="w-full max-w-xl mx-auto px-3 sm:px-4 pb-3 sm:pb-4 pt-1">
       <div className={`glass-panel rounded-3xl p-1.5 sm:p-2 grid ${gridColsClass} gap-1.5 sm:gap-2`}>
         {actions.map((action) => {
           const isDisabled = Boolean(disabledActions?.[action.id]);
@@ -78,7 +78,7 @@ export const GameActionDock: React.FC<GameActionDockProps> = ({
               }}
               aria-label={ariaLabel}
               data-testid={`action-${action.id}`}
-              className={`relative flex flex-col items-center justify-end gap-1 sm:gap-1.5 min-h-[68px] sm:min-h-[66px] px-1 sm:px-2 pt-6 pb-2 rounded-2xl border transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 touch-manipulation ${
+              className={`relative flex flex-col items-center justify-end gap-1 sm:gap-1.5 min-h-[68px] sm:min-h-[66px] px-1 sm:px-2 pt-6 pb-2 rounded-2xl border transition-[transform,background-color,border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 touch-manipulation ${
                 isDisabled
                   ? 'bg-white/[0.03] border-white/[0.06] text-slate-500 cursor-not-allowed opacity-55'
                   : 'bg-white/6 hover:bg-white/13 text-slate-100 border-white/12 active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
@@ -115,4 +115,5 @@ export const GameActionDock: React.FC<GameActionDockProps> = ({
       </div>
     </div>
   );
-};
+});
+GameActionDock.displayName = 'GameActionDock';

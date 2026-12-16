@@ -334,3 +334,47 @@ export function findNearestMatchingLevelPage(
     firstMatchLevelOnNearestPage,
   };
 }
+
+/**
+ * Bounded LRU hint cache keyed by canonical board layout string so undoing/re-opening
+ * recent board states returns cached hint suggestions without re-running BFS.
+ */
+export class HintMoveCache<TMove> {
+  private readonly maxEntries: number;
+  private readonly entries = new Map<string, TMove | null>();
+
+  constructor(maxEntries: number = 32) {
+    this.maxEntries = Math.max(1, Math.floor(maxEntries));
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get(layoutKey: string): { hit: boolean; move: TMove | null } {
+    if (!this.entries.has(layoutKey)) {
+      return { hit: false, move: null };
+    }
+    const move = this.entries.get(layoutKey) ?? null;
+    // Refresh recency
+    this.entries.delete(layoutKey);
+    this.entries.set(layoutKey, move);
+    return { hit: true, move };
+  }
+
+  set(layoutKey: string, move: TMove | null): void {
+    if (this.entries.has(layoutKey)) {
+      this.entries.delete(layoutKey);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(layoutKey, move);
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}

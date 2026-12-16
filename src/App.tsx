@@ -101,6 +101,7 @@ export default function App() {
     applyImportedSave,
     resolveConflictUseExternal,
     resolveConflictKeepCurrent,
+    flushPendingSave,
     dismissStatusMessage,
   } = useGameSave();
 
@@ -303,11 +304,14 @@ export default function App() {
           data-testid="pwa-update-banner"
           className="w-full bg-sky-950/90 border-b border-sky-400/30 px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm text-sky-100"
         >
-          <span>A newer offline version is ready.</span>
+          <span>A newer offline version is ready. Active puzzles are saved automatically before reload.</span>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('csg:pwa-apply-update'))}
+              onClick={() => {
+                flushPendingSave();
+                window.dispatchEvent(new CustomEvent('csg:pwa-apply-update'));
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-300/35 text-xs font-semibold text-white cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />

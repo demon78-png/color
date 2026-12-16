@@ -45,6 +45,7 @@ import {
 } from '../game/ball-sort/ballSortEngine';
 import {
   getLiveStarPace,
+  HintMoveCache,
   parseGameplayShortcut,
   parsePauseKeyAction,
   resolveArrowNavigationIndex,
@@ -71,8 +72,11 @@ import type { BuyAndUseBoosterResult } from '../hooks/useGameSave';
 import {
   getDailyChallengeDefinition,
   getDailyChallengeStatus,
+  getMsUntilNextLocalMidnight,
+  parseLocalDateKeyAtNoon,
   type DailyChallengeCompletionOutcome,
 } from '../rewards/dailyChallengeService';
+import { getLocalDateKey } from '../rewards/dailyRewardsService';
 import {
   clearActiveRun,
   loadActiveBallRun,
@@ -112,8 +116,19 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   onToggleMasterMute,
   onPauseStateChange,
 }) => {
-  const dailyDef = useMemo(() => getDailyChallengeDefinition(), []);
-  const challengeStatus = useMemo(() => getDailyChallengeStatus(profile), [profile]);
+  const [activeDateKey, setActiveDateKey] = useState<string>(() => getLocalDateKey());
+  const dailyDef = useMemo(
+    () => getDailyChallengeDefinition(activeDateKey),
+    [activeDateKey],
+  );
+  const challengeStatus = useMemo(
+    () =>
+      getDailyChallengeStatus(
+        profile,
+        parseLocalDateKeyAtNoon(activeDateKey) ?? new Date(),
+      ),
+    [activeDateKey, profile],
+  );
   const isWater = dailyDef.mode === 'water';
 
   const [{ initialWaterState, initialBallState, restoredFromRun }] = useState(() => {
@@ -204,13 +219,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const recordedWinRef = useRef<boolean>(false);
-  const waterHintCacheRef = useRef<{ key: string; move: WaterSortMove | null } | null>(null);
-  const ballHintCacheRef = useRef<{ key: string; move: BallSortMove | null } | null>(null);
+  const waterHintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
+  const ballHintCacheRef = useRef<HintMoveCache<BallSortMove>>(new HintMoveCache(32));
 
   const waterStateRef = useRef<WaterSortState>(waterState);
   waterStateRef.current = waterState;
   const ballStateRef = useRef<BallSortState>(ballState);
   ballStateRef.current = ballState;
+  const activeDateKeyRef = useRef<string>(activeDateKey);
+  activeDateKeyRef.current = activeDateKey;
 
   const reducedMotion = profile.settings.reducedMotion;
   const currentMoves = isWater ? waterState.moves : ballState.moves;
@@ -246,45 +263,147 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
+  const rolloverToDateKey = useCallback(
+    (nextDateKey: string, overrideNote?: string) => {
+      clearTransientTimers();
+      clearActiveRun('daily_challenge');
+      recordedWinRef.current = false;
+      waterHintCacheRef.current.clear();
+      ballHintCacheRef.current.clear();
+      setPouringMove(null);
+      setMovedToIndex(null);
+      setInvalidContainerIndex(null);
+      setJustCompletedIndex(null);
+      setHintMove(null);
+      setVictoryOpen(false);
+      setVictoryOutcome(null);
+      setRestartConfirmOpen(false);
+      setPurchasePromptBooster(null);
+      setPaused(false);
+
+      const nextDef = getDailyChallengeDefinition(nextDateKey);
+      setActiveDateKey(nextDateKey);
+      if (nextDef.mode === 'water') {
+        setWaterState(
+          createInitialWaterSortState({
+            levelNumber: DAILY_RUN_SYNTHETIC_LEVEL,
+            capacity: nextDef.capacity,
+            bottles: nextDef.containers,
+          }),
+        );
+        setBallState(
+          createInitialBallSortState({
+            levelNumber: DAILY_RUN_SYNTHETIC_LEVEL,
+            capacity: nextDef.capacity,
+            tubes: [],
+          }),
+        );
+      } else {
+        setWaterState(
+          createInitialWaterSortState({
+            levelNumber: DAILY_RUN_SYNTHETIC_LEVEL,
+            capacity: nextDef.capacity,
+            bottles: [],
+          }),
+        );
+        setBallState(
+          createInitialBallSortState({
+            levelNumber: DAILY_RUN_SYNTHETIC_LEVEL,
+            capacity: nextDef.capacity,
+            tubes: nextDef.containers,
+          }),
+        );
+      }
+
+      setStatusNote(
+        overrideNote ??
+          `New Daily Challenge (${nextDateKey}) is now live! Solve ${nextDef.mode === 'water' ? 'Water Sort' : 'Ball Sort'} for +${DAILY_CHALLENGE_COIN_REWARD} coins.`,
+      );
+    },
+    [clearTransientTimers],
+  );
+
+  useEffect(() => {
+    const checkDateRollover = () => {
+      const liveDateKey = getLocalDateKey();
+      if (liveDateKey !== activeDateKeyRef.current) {
+        rolloverToDateKey(liveDateKey);
+      }
+    };
+
+    const delayMs = Math.min(getMsUntilNextLocalMidnight() + 50, 2_147_483_647);
+    const midnightTimer = window.setTimeout(checkDateRollover, delayMs);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkDateRollover();
+      }
+    };
+
+    window.addEventListener('focus', checkDateRollover);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearTimeout(midnightTimer);
+      window.removeEventListener('focus', checkDateRollover);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [activeDateKey, rolloverToDateKey]);
+
   useEffect(() => {
     onPauseStateChange?.(paused);
   }, [paused, onPauseStateChange]);
 
   useEffect(() => {
     if (isWater) {
-      if (waterState.isCompleted) {
+      const current = waterStateRef.current;
+      if (current.isCompleted) {
         clearActiveRun('daily_challenge');
         return;
       }
-      if (waterState.moves > 0 || waterState.extraBottlesAdded > 0) {
+      if (current.moves > 0 || current.extraBottlesAdded > 0) {
         saveActiveWaterRun({
           playerId: profile.playerId,
           slot: 'daily_challenge',
           seed: dailyDef.seed,
           dateKey: dailyDef.dateKey,
-          state: waterState,
+          state: current,
         });
       } else {
         clearActiveRun('daily_challenge');
       }
     } else {
-      if (ballState.isCompleted) {
+      const current = ballStateRef.current;
+      if (current.isCompleted) {
         clearActiveRun('daily_challenge');
         return;
       }
-      if (ballState.moves > 0 || ballState.extraTubesAdded > 0) {
+      if (current.moves > 0 || current.extraTubesAdded > 0) {
         saveActiveBallRun({
           playerId: profile.playerId,
           slot: 'daily_challenge',
           seed: dailyDef.seed,
           dateKey: dailyDef.dateKey,
-          state: ballState,
+          state: current,
         });
       } else {
         clearActiveRun('daily_challenge');
       }
     }
-  }, [ballState, dailyDef.dateKey, dailyDef.seed, isWater, profile.playerId, waterState]);
+  }, [
+    ballState.extraTubesAdded,
+    ballState.isCompleted,
+    ballState.moves,
+    ballState.tubes,
+    dailyDef.dateKey,
+    dailyDef.seed,
+    isWater,
+    profile.playerId,
+    waterState.bottles,
+    waterState.extraBottlesAdded,
+    waterState.isCompleted,
+    waterState.moves,
+  ]);
 
   const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
     active:
@@ -312,37 +431,59 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
   const hasValidMoves = useMemo(() => {
     if (currentCompleted) return true;
-    return isWater ? hasAnyValidWaterMove(waterState) : hasAnyValidBallMove(ballState);
-  }, [ballState, currentCompleted, isWater, waterState]);
+    return isWater
+      ? hasAnyValidWaterMove(waterStateRef.current)
+      : hasAnyValidBallMove(ballStateRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    ballState.capacity,
+    ballState.tubes,
+    currentCompleted,
+    isWater,
+    waterState.bottles,
+    waterState.capacity,
+  ]);
 
   const getCachedHintMove = useCallback((): { fromIndex: number; toIndex: number } | null => {
     if (isWater) {
       const state = waterStateRef.current;
       const key = encodeWaterBoardLayoutKey(state);
-      if (waterHintCacheRef.current?.key === key) {
-        return waterHintCacheRef.current.move;
+      const cached = waterHintCacheRef.current.get(key);
+      if (cached.hit) {
+        return cached.move;
       }
       const move = findSuggestedMove(state);
-      waterHintCacheRef.current = { key, move };
+      waterHintCacheRef.current.set(key, move);
       return move;
     }
     const state = ballStateRef.current;
     const key = encodeBallBoardLayoutKey(state);
-    if (ballHintCacheRef.current?.key === key) {
-      return ballHintCacheRef.current.move;
+    const cached = ballHintCacheRef.current.get(key);
+    if (cached.hit) {
+      return cached.move;
     }
     const move = findSuggestedBallMove(state);
-    ballHintCacheRef.current = { key, move };
+    ballHintCacheRef.current.set(key, move);
     return move;
   }, [isWater]);
 
   const handleVictory = useCallback(
     (movesUsed: number) => {
       if (recordedWinRef.current) return;
+      const liveTodayKey = getLocalDateKey();
+      const outcome = onCompleteDailyChallenge(dailyDef.dateKey, movesUsed);
+      if (!outcome.ok) {
+        rolloverToDateKey(
+          liveTodayKey,
+          outcome.error ??
+            `Daily Challenge rolled over to ${liveTodayKey} at local midnight — loaded today's puzzle.`,
+        );
+        return;
+      }
+
       recordedWinRef.current = true;
       clearActiveRun('daily_challenge');
       flushPlayTime();
-      const outcome = onCompleteDailyChallenge(dailyDef.dateKey, movesUsed);
       setVictoryOutcome(outcome);
       setStatusNote(
         outcome.coinsAwarded > 0
@@ -361,7 +502,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         reducedMotion ? 20 : 260,
       );
     },
-    [dailyDef.dateKey, flushPlayTime, onCompleteDailyChallenge, reducedMotion],
+    [
+      dailyDef.dateKey,
+      flushPlayTime,
+      onCompleteDailyChallenge,
+      reducedMotion,
+      rolloverToDateKey,
+    ],
   );
 
   const handleBottleTap = useCallback(
@@ -543,7 +690,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const applyUndoAction = useCallback(
     (consumeFirst: boolean) => {
       if (isWater) {
-        const res = undoMove(waterState);
+        const res = undoMove(waterStateRef.current);
         if (!res.undone) {
           setStatusNote('Nothing to undo yet.');
           return;
@@ -559,7 +706,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setWaterState(res.state);
         setStatusNote(`Move undone · Back to ${res.state.moves} moves.`);
       } else {
-        const res = undoBallMove(ballState);
+        const res = undoBallMove(ballStateRef.current);
         if (!res.undone) {
           setStatusNote('Nothing to undo yet.');
           return;
@@ -576,7 +723,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setStatusNote(`Move undone · Back to ${res.state.moves} moves.`);
       }
     },
-    [ballState, isWater, onUseBooster, waterState],
+    [isWater, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -612,7 +759,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     (consumeFirst: boolean) => {
       const boosterId: BoosterId = isWater ? 'extra_bottle' : 'extra_tube';
       if (isWater) {
-        const check = canAddExtraBottle(waterState);
+        const current = waterStateRef.current;
+        const check = canAddExtraBottle(current);
         if (!check.allowed) {
           soundService.play('invalid');
           setStatusNote(
@@ -626,7 +774,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           setPurchasePromptBooster(boosterId);
           return;
         }
-        const addedRes = addExtraBottle(waterState);
+        const addedRes = addExtraBottle(current);
         if (!addedRes.added || addedRes.newBottleIndex === null) return;
         soundService.play('extra_container');
         soundService.pulseHaptic('medium');
@@ -634,7 +782,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setWaterState(addedRes.state);
         setStatusNote(`Extra Bottle added (Bottle ${addedRes.newBottleIndex + 1}).`);
       } else {
-        const check = canAddExtraTube(ballState);
+        const current = ballStateRef.current;
+        const check = canAddExtraTube(current);
         if (!check.allowed) {
           soundService.play('invalid');
           setStatusNote(
@@ -648,7 +797,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           setPurchasePromptBooster(boosterId);
           return;
         }
-        const addedRes = addExtraTube(ballState);
+        const addedRes = addExtraTube(current);
         if (!addedRes.added || addedRes.newTubeIndex === null) return;
         soundService.play('extra_container');
         soundService.pulseHaptic('medium');
@@ -657,7 +806,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setStatusNote(`Extra Tube added (Tube ${addedRes.newTubeIndex + 1}).`);
       }
     },
-    [ballState, isWater, onUseBooster, waterState],
+    [isWater, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -672,14 +821,14 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     }
     if (
       boosterId === 'extra_bottle' &&
-      (!isWater || !canAddExtraBottle(waterState).allowed)
+      (!isWater || !canAddExtraBottle(waterStateRef.current).allowed)
     ) {
       setPurchasePromptBooster(null);
       return;
     }
     if (
       boosterId === 'extra_tube' &&
-      (isWater || !canAddExtraTube(ballState).allowed)
+      (isWater || !canAddExtraTube(ballStateRef.current).allowed)
     ) {
       setPurchasePromptBooster(null);
       return;
@@ -697,43 +846,65 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     else applyExtraContainerAction(false);
   };
 
-  const handleActionSelect = (action: GameActionType) => {
-    if (action === 'undo') {
-      if (currentCompleted || currentHistoryLength === 0) return;
-      if (profile.boosters.undo > 0) applyUndoAction(true);
-      else setPurchasePromptBooster('undo');
-      return;
-    }
-    if (action === 'restart') {
-      handleRequestRestart();
-      return;
-    }
-    if (action === 'hint') {
-      if (currentCompleted) return;
-      const suggestion = getCachedHintMove();
-      if (!suggestion) {
-        setHintMove(null);
-        setStatusNote(
-          isWater
-            ? 'No valid pours remain — try Undo, Extra Bottle, or Restart.'
-            : 'No valid moves remain — try Undo, Extra Tube, or Restart.',
-        );
+  const handleRequestRestartRef = useRef<() => void>(() => {});
+  handleRequestRestartRef.current = handleRequestRestart;
+
+  const handleActionSelect = useCallback(
+    (action: GameActionType) => {
+      if (action === 'undo') {
+        const completed = isWater
+          ? waterStateRef.current.isCompleted
+          : ballStateRef.current.isCompleted;
+        const historyLen = isWater
+          ? waterStateRef.current.history.length
+          : ballStateRef.current.history.length;
+        if (completed || historyLen === 0) return;
+        if (profile.boosters.undo > 0) applyUndoAction(true);
+        else setPurchasePromptBooster('undo');
         return;
       }
-      if (profile.boosters.hint > 0) applyHintAction(true);
-      else setPurchasePromptBooster('hint');
-      return;
-    }
-    if (action === 'extra_container') {
-      const allowed = isWater
-        ? canAddExtraBottle(waterState).allowed
-        : canAddExtraTube(ballState).allowed;
-      if (!allowed) return;
-      const boosterId: BoosterId = isWater ? 'extra_bottle' : 'extra_tube';
-      if (profile.boosters[boosterId] > 0) applyExtraContainerAction(true);
-      else setPurchasePromptBooster(boosterId);
-    }
-  };
+      if (action === 'restart') {
+        handleRequestRestartRef.current();
+        return;
+      }
+      if (action === 'hint') {
+        const completed = isWater
+          ? waterStateRef.current.isCompleted
+          : ballStateRef.current.isCompleted;
+        if (completed) return;
+        const suggestion = getCachedHintMove();
+        if (!suggestion) {
+          setHintMove(null);
+          setStatusNote(
+            isWater
+              ? 'No valid pours remain — try Undo, Extra Bottle, or Restart.'
+              : 'No valid moves remain — try Undo, Extra Tube, or Restart.',
+          );
+          return;
+        }
+        if (profile.boosters.hint > 0) applyHintAction(true);
+        else setPurchasePromptBooster('hint');
+        return;
+      }
+      if (action === 'extra_container') {
+        const allowed = isWater
+          ? canAddExtraBottle(waterStateRef.current).allowed
+          : canAddExtraTube(ballStateRef.current).allowed;
+        if (!allowed) return;
+        const boosterId: BoosterId = isWater ? 'extra_bottle' : 'extra_tube';
+        if (profile.boosters[boosterId] > 0) applyExtraContainerAction(true);
+        else setPurchasePromptBooster(boosterId);
+      }
+    },
+    [
+      applyExtraContainerAction,
+      applyHintAction,
+      applyUndoAction,
+      getCachedHintMove,
+      isWater,
+      profile.boosters,
+    ],
+  );
 
   const handleActionSelectRef = useRef<(action: GameActionType) => void>(() => {});
   handleActionSelectRef.current = handleActionSelect;
@@ -823,6 +994,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const canExtraContainer = isWater
     ? canAddExtraBottle(waterState).allowed
     : canAddExtraTube(ballState).allowed;
+  const dockDisabledActions = useMemo(
+    () => ({
+      undo: currentHistoryLength === 0 || currentCompleted,
+      restart: currentMoves === 0 && extraContainersUsed === 0 && !currentCompleted,
+      hint: currentCompleted,
+      extra_container: !canExtraContainer,
+    }),
+    [canExtraContainer, currentCompleted, currentHistoryLength, currentMoves, extraContainersUsed],
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-between">
@@ -841,14 +1021,14 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </button>
 
           <div className="min-w-0 overflow-hidden">
-            <div className="flex items-center gap-1 text-[10px] sm:text-xs text-slate-300/85 whitespace-nowrap min-w-0">
+            <div className="flex items-center gap-1 text-[9.5px] sm:text-xs text-slate-300/85 whitespace-nowrap min-w-0">
               <span className={isWater ? 'text-sky-300 font-medium shrink-0' : 'text-purple-300 font-medium shrink-0'}>
                 {isWater ? 'Water Sort' : 'Ball Sort'}
               </span>
               <span aria-hidden="true" className="shrink-0">·</span>
               <span className="font-mono-num truncate">{dailyDef.dateKey}</span>
             </div>
-            <h1 className="font-display text-base sm:text-2xl font-bold text-white leading-tight whitespace-nowrap truncate">
+            <h1 className="font-display text-[13.5px] sm:text-2xl font-bold text-white leading-tight whitespace-nowrap truncate">
               Daily Challenge
             </h1>
           </div>
@@ -1074,12 +1254,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         mode={dailyDef.mode}
         onActionSelect={handleActionSelect}
         boosterCounts={profile.boosters}
-        disabledActions={{
-          undo: currentHistoryLength === 0 || currentCompleted,
-          restart: currentMoves === 0 && extraContainersUsed === 0 && !currentCompleted,
-          hint: currentCompleted,
-          extra_container: !canExtraContainer,
-        }}
+        disabledActions={dockDisabledActions}
       />
 
       <ModalDialog

@@ -520,8 +520,16 @@ function isSingleColorTube(tube: readonly PuzzleColorId[]): boolean {
   return tube.every((c) => c === tube[0]);
 }
 
-function encodeTubesKey(tubes: readonly (readonly PuzzleColorId[])[]): string {
-  return tubes.map((t) => t.join(',')).sort().join('|');
+function buildBallRowKeys(tubes: readonly (readonly PuzzleColorId[])[]): string[] {
+  const keys = new Array<string>(tubes.length);
+  for (let i = 0; i < tubes.length; i += 1) {
+    keys[i] = tubes[i].join(',');
+  }
+  return keys;
+}
+
+function encodeSortedBallRowKeys(rowKeys: readonly string[]): string {
+  return rowKeys.slice().sort().join('|');
 }
 
 /**
@@ -535,15 +543,19 @@ export function findSuggestedBallMove(
   if (state.isCompleted) return null;
 
   const startTubes = cloneTubes(state.tubes);
+  const startRowKeys = buildBallRowKeys(startTubes);
   const capacity = state.capacity;
 
   interface QueueNode {
     tubes: BallSortTube[];
+    rowKeys: string[];
     firstMove: BallSortMove | null;
   }
 
-  const visited = new Set<string>([encodeTubesKey(startTubes)]);
-  const queue: QueueNode[] = [{ tubes: startTubes, firstMove: null }];
+  const visited = new Set<string>([encodeSortedBallRowKeys(startRowKeys)]);
+  const queue: QueueNode[] = [
+    { tubes: startTubes, rowKeys: startRowKeys, firstMove: null },
+  ];
   let cursor = 0;
 
   while (cursor < queue.length && visited.size < maxVisitedStates) {
@@ -555,42 +567,49 @@ export function findSuggestedBallMove(
       const src = current.tubes[from];
       if (src.length === 0 || isTubeCompleted(src, capacity)) continue;
 
+      const topColor = src[src.length - 1];
+      const srcSingleColor = isSingleColorTube(src);
+
       for (let to = 0; to < n; to += 1) {
         if (from === to) continue;
         const dst = current.tubes[to];
+        if (dst.length >= capacity) continue;
 
-        // Skip redundant shuffling of a pure-color stack into an empty tube
         if (dst.length === 0) {
-          if (isSingleColorTube(src)) continue;
+          // Skip redundant shuffling of a pure-color stack into an empty tube
+          if (srcSingleColor) continue;
           if (usedEmptyDest && current.firstMove !== null) continue;
-        }
-
-        const check = canMoveBall(current.tubes, from, to, capacity);
-        if (!check.valid || !check.color) continue;
-
-        if (dst.length === 0) {
           usedEmptyDest = true;
+        } else if (dst[dst.length - 1] !== topColor) {
+          continue;
         }
 
-        const nextTubes = cloneTubes(current.tubes);
-        const ball = nextTubes[from].pop();
-        if (ball) nextTubes[to].push(ball);
+        // Copy-on-write: only clone the two modified tubes
+        const nextFrom = src.slice(0, src.length - 1);
+        const nextTo = dst.slice();
+        nextTo.push(topColor);
+        const nextTubes = current.tubes.slice();
+        nextTubes[from] = nextFrom;
+        nextTubes[to] = nextTo;
 
-        const move: BallSortMove = {
-          fromIndex: from,
-          toIndex: to,
-          color: check.color,
-        };
-        const firstMove = current.firstMove ?? move;
+        const firstMove: BallSortMove =
+          current.firstMove ?? {
+            fromIndex: from,
+            toIndex: to,
+            color: topColor,
+          };
 
         if (isBallLevelVictory(nextTubes, capacity)) {
           return firstMove;
         }
 
-        const key = encodeTubesKey(nextTubes);
+        const nextRowKeys = current.rowKeys.slice();
+        nextRowKeys[from] = nextFrom.join(',');
+        nextRowKeys[to] = nextTo.join(',');
+        const key = encodeSortedBallRowKeys(nextRowKeys);
         if (!visited.has(key)) {
           visited.add(key);
-          queue.push({ tubes: nextTubes, firstMove });
+          queue.push({ tubes: nextTubes, rowKeys: nextRowKeys, firstMove });
         }
       }
     }

@@ -8,6 +8,7 @@ import {
 } from '../economy/boosterService';
 import {
   claimDailyReward as claimDailyRewardPure,
+  getLocalDateKey,
   type DailyRewardClaimResult,
 } from '../rewards/dailyRewardsService';
 import {
@@ -375,6 +376,8 @@ export function useGameSave(): GameSaveState {
         profileRef.current,
         dateKey,
         movesUsed,
+        undefined,
+        getLocalDateKey(),
       );
       if (outcome.ok) {
         persistProfile(outcome.profile);

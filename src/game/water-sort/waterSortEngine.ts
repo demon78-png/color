@@ -482,9 +482,16 @@ function isSingleColorBottle(bottle: readonly PuzzleColorId[]): boolean {
   return bottle.every((c) => c === bottle[0]);
 }
 
-function encodeBottlesKey(bottles: readonly (readonly PuzzleColorId[])[]): string {
-  // Canonicalize bottle order so symmetric empty/swapped states don't explode BFS
-  return bottles.map((b) => b.join(',')).sort().join('|');
+function buildRowKeys(bottles: readonly (readonly PuzzleColorId[])[]): string[] {
+  const keys = new Array<string>(bottles.length);
+  for (let i = 0; i < bottles.length; i += 1) {
+    keys[i] = bottles[i].join(',');
+  }
+  return keys;
+}
+
+function encodeSortedRowKeys(rowKeys: readonly string[]): string {
+  return rowKeys.slice().sort().join('|');
 }
 
 /**
@@ -498,15 +505,19 @@ export function findSuggestedMove(
   if (state.isCompleted) return null;
 
   const startBottles = cloneBottles(state.bottles);
+  const startRowKeys = buildRowKeys(startBottles);
   const capacity = state.capacity;
 
   interface QueueNode {
     bottles: WaterSortBottle[];
+    rowKeys: string[];
     firstMove: WaterSortMove | null;
   }
 
-  const visited = new Set<string>([encodeBottlesKey(startBottles)]);
-  const queue: QueueNode[] = [{ bottles: startBottles, firstMove: null }];
+  const visited = new Set<string>([encodeSortedRowKeys(startRowKeys)]);
+  const queue: QueueNode[] = [
+    { bottles: startBottles, rowKeys: startRowKeys, firstMove: null },
+  ];
   let cursor = 0;
 
   while (cursor < queue.length && visited.size < maxVisitedStates) {
@@ -518,45 +529,59 @@ export function findSuggestedMove(
       const src = current.bottles[from];
       if (src.length === 0 || isBottleCompleted(src, capacity)) continue;
 
+      const topColor = src[src.length - 1];
+      let topRun = 1;
+      for (let idx = src.length - 2; idx >= 0 && src[idx] === topColor; idx -= 1) {
+        topRun += 1;
+      }
+      const srcSingleColor = topRun === src.length;
+
       for (let to = 0; to < n; to += 1) {
         if (from === to) continue;
         const dst = current.bottles[to];
+        const freeSpace = capacity - dst.length;
+        if (freeSpace <= 0) continue;
 
-        // Avoid redundant pure-monochrome transfer into an empty bottle
         if (dst.length === 0) {
-          if (isSingleColorBottle(src)) continue;
+          // Avoid redundant pure-monochrome transfer into an empty bottle
+          if (srcSingleColor) continue;
           if (usedEmptyDest && current.firstMove !== null) continue;
-        }
-
-        const check = canPour(current.bottles, from, to, capacity);
-        if (!check.valid || !check.color || check.amount <= 0) continue;
-
-        if (dst.length === 0) {
           usedEmptyDest = true;
+        } else if (dst[dst.length - 1] !== topColor) {
+          continue;
         }
 
-        const nextBottles = cloneBottles(current.bottles);
-        for (let k = 0; k < check.amount; k += 1) {
-          const popped = nextBottles[from].pop();
-          if (popped) nextBottles[to].push(popped);
-        }
+        const amount = topRun < freeSpace ? topRun : freeSpace;
 
-        const move: WaterSortMove = {
-          fromIndex: from,
-          toIndex: to,
-          color: check.color,
-          amount: check.amount,
-        };
-        const firstMove = current.firstMove ?? move;
+        // Copy-on-write: only clone the two touched bottles instead of all containers
+        const nextFrom = src.slice(0, src.length - amount);
+        const nextTo = dst.slice();
+        for (let k = 0; k < amount; k += 1) {
+          nextTo.push(topColor);
+        }
+        const nextBottles = current.bottles.slice();
+        nextBottles[from] = nextFrom;
+        nextBottles[to] = nextTo;
+
+        const firstMove: WaterSortMove =
+          current.firstMove ?? {
+            fromIndex: from,
+            toIndex: to,
+            color: topColor,
+            amount,
+          };
 
         if (isLevelVictory(nextBottles, capacity)) {
           return firstMove;
         }
 
-        const key = encodeBottlesKey(nextBottles);
+        const nextRowKeys = current.rowKeys.slice();
+        nextRowKeys[from] = nextFrom.join(',');
+        nextRowKeys[to] = nextTo.join(',');
+        const key = encodeSortedRowKeys(nextRowKeys);
         if (!visited.has(key)) {
           visited.add(key);
-          queue.push({ bottles: nextBottles, firstMove });
+          queue.push({ bottles: nextBottles, rowKeys: nextRowKeys, firstMove });
         }
       }
     }

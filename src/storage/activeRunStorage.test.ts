@@ -229,3 +229,48 @@ test('M10.1: rejects mismatched playerId, seed, dateKey, completed runs, and tam
   clearAllActiveRuns(storage);
   assert.equal(storage.getItem(ACTIVE_RUN_STORAGE_KEY), null);
 });
+
+test('M11: saveActiveWaterRun and saveActiveBallRun keep caller state unmutated and return isolated restores', () => {
+  const storage = createMemoryStorage();
+  const initialWater = createInitialWaterSortState({
+    levelNumber: 4,
+    bottles: STARTING_WATER_BOARDS,
+    capacity: 4,
+  });
+  const selectedWater = {
+    ...applyMove(initialWater, 0, 2).state,
+    selectedBottleIndex: 1,
+  };
+  const beforeBottlesJson = JSON.stringify(selectedWater.bottles);
+
+  assert.equal(
+    saveActiveWaterRun(
+      {
+        playerId: 'CSG-ISO',
+        slot: 'water',
+        seed: 'water-4',
+        state: selectedWater,
+      },
+      storage,
+    ),
+    true,
+  );
+  // Caller's live state selection and arrays are preserved untouched
+  assert.equal(selectedWater.selectedBottleIndex, 1);
+  assert.equal(JSON.stringify(selectedWater.bottles), beforeBottlesJson);
+
+  const restoredWater = loadActiveWaterRun(
+    {
+      playerId: 'CSG-ISO',
+      slot: 'water',
+      levelNumber: 4,
+      seed: 'water-4',
+      capacity: 4,
+      expectedStartingBottles: STARTING_WATER_BOARDS,
+    },
+    storage,
+  );
+  assert.ok(restoredWater);
+  assert.equal(restoredWater.selectedBottleIndex, null);
+  assert.notEqual(restoredWater.bottles, selectedWater.bottles);
+});
