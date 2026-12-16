@@ -1,5 +1,6 @@
 import type {
   BoosterInventory,
+  DailyChallengeState,
   DailyRewardsState,
   EconomyState,
   StarChestsState,
@@ -52,4 +53,5 @@ export interface PlayerProfile {
   economy: EconomyState;
   dailyRewards: DailyRewardsState;
   starChests: StarChestsState;
+  dailyChallenge?: DailyChallengeState;
 }

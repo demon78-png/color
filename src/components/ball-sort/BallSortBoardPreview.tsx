@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useId, useRef } from 'react';
+import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
 import type { PuzzleColorId } from '../../types/game';
+import { PuzzleSvgGradientDefs } from '../shared/PuzzleSvgGradientDefs';
 import { BallTubeSvg } from './BallTubeSvg';
 
 interface BallSortBoardPreviewProps {
@@ -31,18 +33,46 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
   disabled = false,
   onTubeTap,
 }) => {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const gradientPrefix = `bs-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onTubeTap === 'function';
   const compact = containers.length >= 9;
 
+  const handleBoardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isInteractive || disabled) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+
+    const targetEl = event.target as HTMLElement | null;
+    const currentAttr = targetEl?.getAttribute?.('data-container-index');
+    const currentIndex = currentAttr !== null && currentAttr !== undefined ? Number(currentAttr) : null;
+    const nextIndex = resolveArrowNavigationIndex(
+      event.key,
+      Number.isInteger(currentIndex) ? currentIndex : null,
+      containers.length,
+    );
+    if (nextIndex === null) return;
+
+    const nextButton = boardRef.current?.querySelector<HTMLButtonElement>(
+      `[data-container-index="${nextIndex}"]`,
+    );
+    if (nextButton) {
+      event.preventDefault();
+      nextButton.focus();
+    }
+  };
+
   return (
     <div
+      ref={boardRef}
+      onKeyDown={handleBoardKeyDown}
       className={`w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
         compact
-          ? 'gap-x-2 gap-y-4 sm:gap-x-5 sm:gap-y-7 py-3 sm:py-5'
+          ? 'gap-x-2 gap-y-6 sm:gap-x-5 sm:gap-y-7 py-4 sm:py-5'
           : 'gap-x-2.5 gap-y-7 sm:gap-x-6 sm:gap-y-9 py-5 sm:py-6'
       }`}
       data-testid="ball-sort-board"
     >
+      <PuzzleSvgGradientDefs prefix={gradientPrefix} mode="ball" />
       {containers.map((balls, idx) => {
         const hintRole =
           hintMove?.fromIndex === idx
@@ -69,6 +99,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = ({
             isHinted={hintRole !== null}
             hintRole={hintRole}
             reducedMotion={reducedMotion}
+            gradientPrefix={gradientPrefix}
             onSelect={onTubeTap}
           />
         );

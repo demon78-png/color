@@ -195,7 +195,7 @@ test('21. Ball Sort completion awards coins once, unlocks first_drop, persists, 
   ).profile;
   const startingCoins = afterWater.coinBalance; // 285
 
-  // First clear of Ball Sort Level 1 in 17 moves (par 18 -> 3 stars, +25 first clear +10 star bonus = +35 coins)
+  // First clear of Ball Sort Level 1 in 17 moves (par 18 -> 3 stars, +25 first clear +10 star bonus +50 first_drop achievement)
   const firstClear = completeBallSortLevel(
     afterWater,
     1,
@@ -207,7 +207,8 @@ test('21. Ball Sort completion awards coins once, unlocks first_drop, persists, 
   assert.equal(firstClear.firstClearCoinsAwarded, 25);
   assert.equal(firstClear.starBonusCoinsAwarded, 10);
   assert.equal(firstClear.coinsAwarded, 35);
-  assert.equal(firstClear.profile.coinBalance, startingCoins + 35);
+  assert.equal(firstClear.achievementCoinsAwarded, 50);
+  assert.equal(firstClear.profile.coinBalance, startingCoins + 35 + 50);
   assert.equal(firstClear.profile.statistics.ballLevelsCompleted, 1);
   assert.equal(firstClear.profile.statistics.waterLevelsCompleted, 1);
   assert.equal(firstClear.profile.statistics.totalLevelsCompleted, 2);
@@ -226,8 +227,9 @@ test('21. Ball Sort completion awards coins once, unlocks first_drop, persists, 
     '2026-12-12T03:00:00.000Z',
   );
   assert.equal(replay.coinsAwarded, 0);
+  assert.equal(replay.achievementCoinsAwarded, 0);
   assert.equal(replay.isNewBestMoves, true);
-  assert.equal(replay.profile.coinBalance, startingCoins + 35);
+  assert.equal(replay.profile.coinBalance, startingCoins + 35 + 50);
   assert.equal(replay.profile.progression.ball.records[1].bestMoves, 15);
 
   const storage = createMemoryStorage();
@@ -302,14 +304,20 @@ test('M5: loads pre-M5 v1 saves cleanly, preserves progress/coins, and initializ
   assert.equal(loaded.profile.dailyRewards.streakCount, 0);
   assert.deepEqual(loaded.profile.starChests.claimedChestIds, []);
 
-  // Replaying already-completed Water Level 1 grants 0 duplicate coins
+  // Replaying already-completed Water Level 1 grants 0 duplicate level coins;
+  // pre-M5 save had no achievements object so first_pour unlocks once (+50 achievement coins), then 0 on subsequent replay
   const replay = completeWaterSortLevel(loaded.profile, 1, 12, 18);
   assert.equal(replay.coinsAwarded, 0);
-  assert.equal(replay.profile.coinBalance, 640);
+  assert.equal(replay.achievementCoinsAwarded, 50);
+  assert.equal(replay.profile.coinBalance, 690);
+  const secondReplay = completeWaterSortLevel(replay.profile, 1, 11, 18);
+  assert.equal(secondReplay.coinsAwarded, 0);
+  assert.equal(secondReplay.achievementCoinsAwarded, 0);
+  assert.equal(secondReplay.profile.coinBalance, 690);
   assert.equal(loaded.profile.settings.masterMuted, false);
 });
 
-test('M6/M7: writes appMilestone M7 on V1 envelope and persists masterMuted cleanly', () => {
+test('M6/M10: writes appMilestone M10 on V1 envelope and persists masterMuted cleanly', () => {
   const storage = createMemoryStorage();
   const profile = createDefaultPlayerProfile('2026-12-13T00:00:00.000Z');
   profile.settings.masterMuted = true;
@@ -324,7 +332,7 @@ test('M6/M7: writes appMilestone M7 on V1 envelope and persists masterMuted clea
   assert.ok(raw !== null);
   const envelope = JSON.parse(raw);
   assert.equal(envelope.schemaVersion, 1);
-  assert.equal(envelope.appMilestone, 'M7');
+  assert.equal(envelope.appMilestone, 'M10');
 
   const reloaded = loadSavedProfile(storage);
   assert.equal(reloaded.ok, true);
@@ -688,6 +696,18 @@ test('M7: verifyPersistedPrimarySave fails when storage alters any profile secti
         p.settings.masterMuted = false;
       },
     },
+    {
+      name: 'daily challenge state',
+      mutate: (p) => {
+        p.dailyChallenge = {
+          lastCompletedDateKey: '2026-12-13',
+          streakCount: 99,
+          bestStreak: 99,
+          totalCompleted: 99,
+          completedDateKeys: ['2026-12-13'],
+        };
+      },
+    },
   ];
 
   for (const { name, mutate } of mutations) {
@@ -736,7 +756,7 @@ test('M7: verifyPersistedPrimarySave fails when storage alters any profile secti
   const parsedClean = JSON.parse(baselineRaw) as {
     schemaVersion: 1;
     savedAtIso: string;
-    appMilestone: 'M7';
+    appMilestone: 'M10';
     saveRevision: number;
     lastWriterId?: string;
     profile: PlayerProfile;
@@ -758,6 +778,42 @@ test('M7: verifyPersistedPrimarySave fails when storage alters any profile secti
   };
 
   assert.equal(verifyPersistedPrimarySave(readTamperingAdapter, parsedClean), false);
+});
+
+test('M10: preserves M7 and M9 saves and backfills unpaid unlocked achievements once across reloads', () => {
+  const preM10Profile = createDefaultPlayerProfile('2026-12-14T00:00:00.000Z');
+  preM10Profile.coinBalance = 420;
+  preM10Profile.achievements.first_pour = {
+    ...preM10Profile.achievements.first_pour,
+    progress: 1,
+    unlocked: true,
+    unlockedAtIso: '2026-12-14T00:05:00.000Z',
+  };
+
+  const preM10Envelope = {
+    schemaVersion: 1,
+    savedAtIso: '2026-12-14T00:05:00.000Z',
+    appMilestone: 'M9',
+    saveRevision: 4,
+    profile: preM10Profile,
+  };
+
+  const storage = createMemoryStorage({
+    [SAVE_STORAGE_KEY]: JSON.stringify(preM10Envelope),
+  });
+
+  const firstLoad = loadSavedProfile(storage);
+  assert.equal(firstLoad.ok, true);
+  assert.equal(firstLoad.profile.coinBalance, 470);
+  assert.equal(
+    firstLoad.profile.economy.processedRewardKeys.includes('achievement:first_pour'),
+    true,
+  );
+
+  // Second load must NOT double-pay the backfilled achievement
+  const secondLoad = loadSavedProfile(storage);
+  assert.equal(secondLoad.ok, true);
+  assert.equal(secondLoad.profile.coinBalance, 470);
 });
 
 

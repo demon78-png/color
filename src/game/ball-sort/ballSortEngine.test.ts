@@ -8,6 +8,7 @@ import {
   createInitialBallSortState,
   deselectTube,
   findSuggestedBallMove,
+  hasAnyValidBallMove,
   isBallLevelVictory,
   isTubeCompleted,
   MAX_EXTRA_TUBES_PER_RUN,
@@ -411,4 +412,30 @@ test('M5: addExtraTube adds empty tube, preserves initialTubes/undo/restart, and
   assert.equal(restarted.tubes.length, 3);
   assert.equal(restarted.extraTubesAdded, 0);
   assert.equal(restarted.moves, 0);
+});
+
+test('M10.6: hasAnyValidBallMove accurately detects dead-end and playable boards', () => {
+  const deadEnd = createInitialBallSortState({
+    levelNumber: 1,
+    capacity: 4,
+    tubes: [
+      ['teal', 'coral', 'gold', 'violet'],
+      ['coral', 'teal', 'violet', 'gold'],
+    ],
+  });
+  assert.equal(hasAnyValidBallMove(deadEnd), false);
+
+  const playable = addExtraTube(deadEnd).state;
+  assert.equal(hasAnyValidBallMove(playable), true);
+
+  const solved = createInitialBallSortState({
+    levelNumber: 1,
+    capacity: 4,
+    tubes: [
+      ['teal', 'teal', 'teal', 'teal'],
+      ['coral', 'coral', 'coral', 'coral'],
+      [],
+    ],
+  });
+  assert.equal(hasAnyValidBallMove(solved), false);
 });

@@ -2,6 +2,7 @@ import type {
   BoosterDefinition,
   BoosterId,
   BoosterInventory,
+  DailyChallengeState,
   DailyRewardsState,
   EconomyState,
   StarChestsState,
@@ -10,6 +11,7 @@ import type { LevelStarRating } from '../types/level';
 
 export const INITIAL_COIN_BALANCE = 250;
 export const FIRST_CLEAR_COIN_REWARD = 25;
+export const DAILY_CHALLENGE_COIN_REWARD = 50;
 
 /**
  * Cumulative star-tier bonus coins per level (awarded at most once per tier per level).
@@ -99,6 +101,16 @@ export function createInitialDailyRewardsState(): DailyRewardsState {
     cycleDayIndex: 0,
     totalClaims: 0,
     lastClaimedCycleDay: null,
+  };
+}
+
+export function createInitialDailyChallengeState(): DailyChallengeState {
+  return {
+    lastCompletedDateKey: null,
+    streakCount: 0,
+    bestStreak: 0,
+    totalCompleted: 0,
+    completedDateKeys: [],
   };
 }
 

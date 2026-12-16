@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, User } from 'lucide-react';
 import { soundService } from '../audio/soundService';
 import { GameButton } from '../components/shared/GameButton';
@@ -21,6 +21,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const [nameInput, setNameInput] = useState(profile.displayName);
   const [savedNotice, setSavedNotice] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   const waterSummary = getModeSummaryStats(profile.progression.water);
   const ballSummary = getModeSummaryStats(profile.progression.ball);
@@ -30,7 +39,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     onUpdateDisplayName(nameInput);
     soundService.play('reward');
     setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2000);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(false);
+      savedTimerRef.current = null;
+    }, 2000);
   };
 
   return (

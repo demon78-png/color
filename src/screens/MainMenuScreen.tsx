@@ -17,8 +17,10 @@ import { AppLogo } from '../components/shared/AppLogo';
 import { CoinDisplay } from '../components/shared/CoinDisplay';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
+import { PuzzleSvgGradientDefs } from '../components/shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from '../components/water-sort/WaterBottleSvg';
 import { getModeSummaryStats } from '../progression/levelCatalog';
+import { getDailyChallengeStatus } from '../rewards/dailyChallengeService';
 import { getDailyRewardStatus } from '../rewards/dailyRewardsService';
 import { getStarChestsOverview } from '../rewards/starChestService';
 import type { AppScreen, GameMode } from '../types/game';
@@ -41,6 +43,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const ballSummary = getModeSummaryStats(profile.progression.ball);
 
   const dailyStatus = getDailyRewardStatus(profile);
+  const dailyChallengeStatus = getDailyChallengeStatus(profile);
   const starChests = getStarChestsOverview(profile);
   const rewardsReadyCount =
     (dailyStatus.canClaim ? 1 : 0) + starChests.claimableCount;
@@ -63,10 +66,12 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     {
       screen: 'daily_challenge',
       label: 'Daily Challenge',
-      detail: 'Rotating seeded puzzle mode',
+      detail: dailyChallengeStatus.completedToday
+        ? `Done today · Streak ${dailyChallengeStatus.streakCount}d`
+        : `${dailyChallengeStatus.mode === 'water' ? 'Water Sort' : 'Ball Sort'} · +${dailyChallengeStatus.rewardCoins} coins`,
       icon: <Calendar className="w-5 h-5 text-amber-300" />,
-      statusTag: 'Upcoming',
-      statusTone: 'muted',
+      statusTag: dailyChallengeStatus.completedToday ? 'Completed' : 'Ready',
+      statusTone: dailyChallengeStatus.completedToday ? 'muted' : 'ready',
     },
     {
       screen: 'rewards',
@@ -179,35 +184,44 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 <GameButton
                   variant="primary"
                   data-start="true"
-                  onClick={() => onNavigate('mode_select')}
+                  data-testid="menu-play-direct"
+                  onClick={() => onStartMode(profile.activeMode)}
                   className="px-7 py-3.5 text-base font-semibold"
                 >
                   <Play className="w-5 h-5 fill-current" />
-                  Play
+                  <span>
+                    Play {profile.activeMode === 'water' ? 'Water Sort' : 'Ball Sort'} · Lvl{' '}
+                    {profile.progression[profile.activeMode].currentLevel}
+                  </span>
                 </GameButton>
 
                 <GameButton
                   variant="secondary"
+                  data-testid="menu-select-mode"
                   onClick={() => onNavigate('mode_select')}
                 >
                   <Layers className="w-4 h-4" />
-                  Select Mode
+                  <span>Select Mode</span>
                 </GameButton>
               </div>
             </div>
 
             {/* Visual Centerpiece Showcase */}
             <div className="lg:col-span-5 flex items-end justify-center gap-3 sm:gap-5 py-2">
+              <PuzzleSvgGradientDefs prefix="menu-hero-w" mode="water" />
+              <PuzzleSvgGradientDefs prefix="menu-hero-b" mode="ball" />
               <WaterBottleSvg
                 bottleIndex={0}
                 layers={['crimson', 'amber', 'emerald', 'azure']}
                 showColorSymbols={profile.settings.colorblindLabels}
+                gradientPrefix="menu-hero-w"
                 compact
               />
               <WaterBottleSvg
                 bottleIndex={1}
                 layers={['azure', 'emerald', 'amber', 'crimson']}
                 showColorSymbols={profile.settings.colorblindLabels}
+                gradientPrefix="menu-hero-w"
                 compact
               />
               <div className="w-px h-28 bg-white/10 self-center hidden sm:block" aria-hidden="true" />
@@ -215,12 +229,14 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 tubeIndex={0}
                 balls={['violet', 'teal', 'gold', 'coral']}
                 showColorSymbols={profile.settings.colorblindLabels}
+                gradientPrefix="menu-hero-b"
                 compact
               />
               <BallTubeSvg
                 tubeIndex={1}
                 balls={['coral', 'gold', 'teal', 'violet']}
                 showColorSymbols={profile.settings.colorblindLabels}
+                gradientPrefix="menu-hero-b"
                 compact
               />
             </div>
@@ -265,12 +281,14 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                     bottleIndex={0}
                     layers={['azure', 'azure', 'crimson', 'amber']}
                     showColorSymbols={profile.settings.colorblindLabels}
+                    gradientPrefix="menu-hero-w"
                     compact
                   />
                   <WaterBottleSvg
                     bottleIndex={1}
                     layers={['emerald', 'emerald', 'emerald']}
                     showColorSymbols={profile.settings.colorblindLabels}
+                    gradientPrefix="menu-hero-w"
                     compact
                   />
                 </div>
@@ -314,12 +332,14 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                     tubeIndex={0}
                     balls={['violet', 'gold', 'teal', 'coral']}
                     showColorSymbols={profile.settings.colorblindLabels}
+                    gradientPrefix="menu-hero-b"
                     compact
                   />
                   <BallTubeSvg
                     tubeIndex={1}
                     balls={['coral', 'coral', 'coral']}
                     showColorSymbols={profile.settings.colorblindLabels}
+                    gradientPrefix="menu-hero-b"
                     compact
                   />
                 </div>

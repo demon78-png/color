@@ -87,18 +87,20 @@ test('central economy service awards, spends, validates, and records traceable u
 test('level completion enforces 25 first-clear reward, incremental star bonuses, and zero duplicate payouts', () => {
   const base = createDefaultPlayerProfile('2026-12-13T08:00:00.000Z');
 
-  // Water Level 1 finished at 1 star (movesUsed >> parMoves) -> +25 base + 0 star bonus = +25
+  // Water Level 1 finished at 1 star (movesUsed >> parMoves) -> +25 base + 0 star bonus = +25 level coins (+50 first_pour achievement)
   const w1OneStar = completeWaterSortLevel(base, 1, 40, 18, '2026-12-13T08:05:00.000Z');
   assert.equal(w1OneStar.starsEarned, 1);
   assert.equal(w1OneStar.firstClearCoinsAwarded, FIRST_CLEAR_COIN_REWARD);
   assert.equal(w1OneStar.starBonusCoinsAwarded, 0);
   assert.equal(w1OneStar.coinsAwarded, 25);
-  assert.equal(w1OneStar.profile.coinBalance, 275);
+  assert.equal(w1OneStar.achievementCoinsAwarded, 50);
+  assert.equal(w1OneStar.profile.coinBalance, 325);
 
   // Replaying Water Level 1 at 1 star yields 0 coins
   const w1RepeatOneStar = completeWaterSortLevel(w1OneStar.profile, 1, 38, 18, '2026-12-13T08:06:00.000Z');
   assert.equal(w1RepeatOneStar.coinsAwarded, 0);
-  assert.equal(w1RepeatOneStar.profile.coinBalance, 275);
+  assert.equal(w1RepeatOneStar.achievementCoinsAwarded, 0);
+  assert.equal(w1RepeatOneStar.profile.coinBalance, 325);
 
   // Upgrading Water Level 1 from 1 star -> 2 stars yields +5 star bonus only
   const w1TwoStar = completeWaterSortLevel(w1RepeatOneStar.profile, 1, 22, 18, '2026-12-13T08:07:00.000Z');
@@ -106,7 +108,8 @@ test('level completion enforces 25 first-clear reward, incremental star bonuses,
   assert.equal(w1TwoStar.firstClearCoinsAwarded, 0);
   assert.equal(w1TwoStar.starBonusCoinsAwarded, 5);
   assert.equal(w1TwoStar.coinsAwarded, 5);
-  assert.equal(w1TwoStar.profile.coinBalance, 280);
+  assert.equal(w1TwoStar.achievementCoinsAwarded, 0);
+  assert.equal(w1TwoStar.profile.coinBalance, 330);
 
   // Upgrading Water Level 1 from 2 stars -> 3 stars yields +5 additional star bonus
   const w1ThreeStar = completeWaterSortLevel(w1TwoStar.profile, 1, 16, 18, '2026-12-13T08:08:00.000Z');
@@ -114,26 +117,30 @@ test('level completion enforces 25 first-clear reward, incremental star bonuses,
   assert.equal(w1ThreeStar.firstClearCoinsAwarded, 0);
   assert.equal(w1ThreeStar.starBonusCoinsAwarded, 5);
   assert.equal(w1ThreeStar.coinsAwarded, 5);
-  assert.equal(w1ThreeStar.profile.coinBalance, 285);
+  assert.equal(w1ThreeStar.achievementCoinsAwarded, 0);
+  assert.equal(w1ThreeStar.profile.coinBalance, 335);
 
   // Repeating 3-star clear with lower moves updates bestMoves but grants 0 coins & preserves 3 stars
   const w1RepeatThree = completeWaterSortLevel(w1ThreeStar.profile, 1, 14, 18, '2026-12-13T08:09:00.000Z');
   assert.equal(w1RepeatThree.coinsAwarded, 0);
+  assert.equal(w1RepeatThree.achievementCoinsAwarded, 0);
   assert.equal(w1RepeatThree.isNewBestMoves, true);
-  assert.equal(w1RepeatThree.profile.coinBalance, 285);
+  assert.equal(w1RepeatThree.profile.coinBalance, 335);
   assert.equal(w1RepeatThree.profile.progression.water.records[1].stars, 3);
 
-  // Ball Sort Level 1 directly at 3 stars awards exact same total (25 first clear + 10 star bonus = 35)
+  // Ball Sort Level 1 directly at 3 stars awards exact same level total (25 first clear + 10 star bonus = 35, plus 50 first_drop achievement)
   const b1ThreeStar = completeBallSortLevel(base, 1, 17, 18, '2026-12-13T08:10:00.000Z');
   assert.equal(b1ThreeStar.firstClearCoinsAwarded, 25);
   assert.equal(b1ThreeStar.starBonusCoinsAwarded, 10);
   assert.equal(b1ThreeStar.coinsAwarded, 35);
-  assert.equal(b1ThreeStar.profile.coinBalance, 285);
+  assert.equal(b1ThreeStar.achievementCoinsAwarded, 50);
+  assert.equal(b1ThreeStar.profile.coinBalance, 335);
 
   // Replaying Ball Level 1 at worse (1-star) score keeps 3 stars and gives 0 coins
   const b1Worse = completeBallSortLevel(b1ThreeStar.profile, 1, 50, 18, '2026-12-13T08:11:00.000Z');
   assert.equal(b1Worse.starsEarned, 1);
   assert.equal(b1Worse.coinsAwarded, 0);
+  assert.equal(b1Worse.achievementCoinsAwarded, 0);
   assert.equal(b1Worse.profile.progression.ball.records[1].stars, 3);
 });
 

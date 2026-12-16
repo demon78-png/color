@@ -633,6 +633,25 @@ export function findSuggestedBallMove(
   return null;
 }
 
+export function encodeBallBoardLayoutKey(state: BallSortState): string {
+  return `${state.capacity}:${state.tubes.map((t) => t.join(',')).join('|')}`;
+}
+
+export function hasAnyValidBallMove(state: BallSortState): boolean {
+  if (state.isCompleted) return false;
+  const n = state.tubes.length;
+  for (let from = 0; from < n; from += 1) {
+    if (state.tubes[from].length === 0) continue;
+    for (let to = 0; to < n; to += 1) {
+      if (from === to) continue;
+      if (canMoveBall(state.tubes, from, to, state.capacity).valid) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function formatInvalidBallMoveMessage(
   reason?: InvalidBallMoveReason,
 ): string {

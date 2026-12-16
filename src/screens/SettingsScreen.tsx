@@ -317,6 +317,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         )}
                     </div>
                     <p
+                      id={`${row.key}-desc`}
                       className={`text-xs sm:text-sm mt-0.5 ${
                         isOverriddenByMute ? 'text-slate-400' : 'text-slate-300/75'
                       }`}
@@ -331,6 +332,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   role="switch"
                   aria-checked={enabled}
                   aria-label={row.label}
+                  aria-describedby={`${row.key}-desc`}
                   data-testid={row.testId}
                   onClick={() => handleToggleSetting(row.key, enabled)}
                   className={`relative inline-flex items-center w-14 h-8 rounded-full transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer ${
@@ -521,9 +523,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 Reset Local Save Data
               </GameButton>
             ) : (
-              <div className="p-4 rounded-2xl bg-red-500/10 border border-red-400/30 space-y-3">
-                <p className="text-sm text-red-100">
-                  Resetting clears your local coins, backup, unlocked levels, and settings on this browser.
+              <div
+                role="alertdialog"
+                aria-labelledby="reset-save-heading"
+                className="p-4 rounded-2xl bg-red-500/10 border border-red-400/30 space-y-3"
+              >
+                <p id="reset-save-heading" className="text-sm text-red-100 leading-relaxed">
+                  Resetting clears your local coins, active puzzles, local backup, unlocked levels, Daily Challenge streak, and settings on this browser. Export a backup first if you may want to restore later.
                 </p>
                 <div className="flex flex-wrap gap-2.5">
                   <GameButton
@@ -593,10 +599,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               This will replace your active browser progress with the imported file while keeping duplicate-reward protections active.
             </p>
 
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <GameButton
                 variant="secondary"
                 fullWidth
+                className="px-3 text-sm"
                 onClick={() => setPendingImport(null)}
               >
                 Cancel
@@ -604,6 +611,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <GameButton
                 variant="primary"
                 fullWidth
+                className="px-3 text-sm"
                 onClick={handleConfirmImport}
                 data-testid="confirm-import-btn"
               >

@@ -9,6 +9,7 @@ import {
   cloneBottles,
   createInitialWaterSortState,
   findSuggestedMove,
+  hasAnyValidWaterMove,
   isBottleCompleted,
   isLevelVictory,
   MAX_EXTRA_BOTTLES_PER_RUN,
@@ -587,4 +588,30 @@ test('M5: addExtraBottle adds empty bottle, respects capacity/undo/restart, and 
   assert.equal(restarted.bottles.length, 3);
   assert.equal(restarted.extraBottlesAdded, 0);
   assert.equal(restarted.moves, 0);
+});
+
+test('M10.6: hasAnyValidWaterMove accurately detects dead-end and playable boards', () => {
+  const deadEnd = createInitialWaterSortState({
+    levelNumber: 1,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'azure', 'amber', 'gold'],
+      ['gold', 'amber', 'azure', 'crimson'],
+    ],
+  });
+  assert.equal(hasAnyValidWaterMove(deadEnd), false);
+
+  const playable = addExtraBottle(deadEnd).state;
+  assert.equal(hasAnyValidWaterMove(playable), true);
+
+  const solved = createInitialWaterSortState({
+    levelNumber: 1,
+    capacity: 4,
+    bottles: [
+      ['crimson', 'crimson', 'crimson', 'crimson'],
+      ['azure', 'azure', 'azure', 'azure'],
+      [],
+    ],
+  });
+  assert.equal(hasAnyValidWaterMove(solved), false);
 });

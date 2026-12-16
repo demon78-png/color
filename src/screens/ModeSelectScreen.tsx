@@ -3,6 +3,7 @@ import { Grid3X3, Play } from 'lucide-react';
 import { BallTubeSvg } from '../components/ball-sort/BallTubeSvg';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
+import { PuzzleSvgGradientDefs } from '../components/shared/PuzzleSvgGradientDefs';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import { WaterBottleSvg } from '../components/water-sort/WaterBottleSvg';
 import { getModeSummaryStats } from '../progression/levelCatalog';
@@ -55,22 +56,26 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
 
               <div className="glass-panel-subtle rounded-2xl py-6 px-4 flex items-end justify-center gap-3 sm:gap-5">
+                <PuzzleSvgGradientDefs prefix="modesel-w" mode="water" />
                 <WaterBottleSvg
                   bottleIndex={0}
                   layers={['crimson', 'azure', 'amber', 'emerald']}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-w"
                   compact
                 />
                 <WaterBottleSvg
                   bottleIndex={1}
                   layers={['emerald', 'amber', 'azure', 'crimson']}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-w"
                   compact
                 />
                 <WaterBottleSvg
                   bottleIndex={2}
                   layers={[]}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-w"
                   compact
                 />
               </div>
@@ -126,22 +131,26 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
 
               <div className="glass-panel-subtle rounded-2xl py-6 px-4 flex items-end justify-center gap-3 sm:gap-5">
+                <PuzzleSvgGradientDefs prefix="modesel-b" mode="ball" />
                 <BallTubeSvg
                   tubeIndex={0}
                   balls={['violet', 'teal', 'gold', 'coral']}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-b"
                   compact
                 />
                 <BallTubeSvg
                   tubeIndex={1}
                   balls={['coral', 'gold', 'teal', 'violet']}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-b"
                   compact
                 />
                 <BallTubeSvg
                   tubeIndex={2}
                   balls={[]}
                   showColorSymbols={profile.settings.colorblindLabels}
+                  gradientPrefix="modesel-b"
                   compact
                 />
               </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Award, Coins, Grid3X3, Home, RotateCcw, Star, Trophy } from 'lucide-react';
 import type { AchievementDefinition } from '../../achievements/achievementDefinitions';
+import { formatAchievementUnlockSummary } from '../../game/shared/gameplayPolish';
 import type { LevelStarRating } from '../../types/level';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
@@ -58,6 +59,18 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
             <Trophy className="w-7 h-7 text-amber-300" />
           </div>
 
+        {starsEarned < 3 && (
+          <div
+            data-testid="water-victory-three-star-tip"
+            className="rounded-2xl bg-amber-400/10 border border-amber-300/25 px-3.5 py-2.5 text-xs text-amber-100/95 leading-relaxed"
+          >
+            Finish in <strong className="font-semibold text-white">≤ {parMoves}</strong> moves (
+            {Math.max(1, movesUsed - parMoves)} fewer move
+            {Math.max(1, movesUsed - parMoves) === 1 ? '' : 's'}) to earn{' '}
+            <strong className="font-semibold text-amber-200">3★</strong> and maximize star coins.
+          </div>
+        )}
+
           <div
             className="flex items-center gap-2.5"
             aria-label={`${starsEarned} out of 3 stars earned`}
@@ -101,7 +114,7 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
               <span>
                 Achievement Unlocked:{' '}
                 <strong className="font-semibold text-white">
-                  {newlyUnlockedAchievements.map((a) => a.title).join(', ')}
+                  {formatAchievementUnlockSummary(newlyUnlockedAchievements)}
                 </strong>
               </span>
             </div>
@@ -129,6 +142,18 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
             </div>
           </div>
         </div>
+
+        {starsEarned < 3 && (
+          <div
+            data-testid="water-victory-three-star-tip"
+            className="rounded-2xl bg-amber-400/10 border border-amber-300/25 px-3.5 py-2.5 text-xs text-amber-100/95 leading-relaxed"
+          >
+            Finish in <strong className="font-semibold text-white">≤ {parMoves}</strong> moves (
+            {Math.max(1, movesUsed - parMoves)} fewer move
+            {Math.max(1, movesUsed - parMoves) === 1 ? '' : 's'}) to earn{' '}
+            <strong className="font-semibold text-amber-200">3★</strong> and maximize star coins.
+          </div>
+        )}
 
         {!nextLevelPlayable && nextLevelNumber !== null && (
           <div className="rounded-2xl bg-sky-500/10 border border-sky-400/25 px-3.5 py-2.5 text-xs text-sky-100/90 leading-relaxed">
@@ -163,7 +188,7 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <GameButton variant="secondary" fullWidth onClick={onReplay}>
               <RotateCcw className="w-4 h-4" />
-              <span>Replay</span>
+              <span>{starsEarned < 3 ? 'Replay for 3★' : 'Replay'}</span>
             </GameButton>
 
             {nextLevelPlayable ? (

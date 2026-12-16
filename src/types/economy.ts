@@ -17,6 +17,8 @@ export type EconomyTransactionSource =
   | 'daily_reward'
   | 'star_chest'
   | 'booster_purchase'
+  | 'achievement_reward'
+  | 'daily_challenge'
   | 'adjustment';
 
 export interface EconomyTransaction {
@@ -50,6 +52,19 @@ export interface DailyRewardsState {
   totalClaims: number;
   /** One-based day number (1..7) most recently claimed, if any */
   lastClaimedCycleDay: number | null;
+}
+
+export interface DailyChallengeState {
+  /** Local calendar date key YYYY-MM-DD of the most recently completed Daily Challenge */
+  lastCompletedDateKey: string | null;
+  /** Consecutive calendar days completed */
+  streakCount: number;
+  /** Highest daily challenge streak reached */
+  bestStreak: number;
+  /** Total lifetime Daily Challenges completed */
+  totalCompleted: number;
+  /** Recent completed YYYY-MM-DD keys for history and UI calendar display */
+  completedDateKeys: string[];
 }
 
 export interface StarChestsState {

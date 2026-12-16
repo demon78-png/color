@@ -11,9 +11,14 @@ import {
   type DailyRewardClaimResult,
 } from '../rewards/dailyRewardsService';
 import {
+  completeDailyChallengeInProfile,
+  type DailyChallengeCompletionOutcome,
+} from '../rewards/dailyChallengeService';
+import {
   claimStarChest as claimStarChestPure,
   type StarChestClaimResult,
 } from '../rewards/starChestService';
+import { clearAllActiveRuns } from '../storage/activeRunStorage';
 import {
   buildImportSaveSummary,
   getSaveExportFilename,
@@ -33,6 +38,7 @@ import {
   completeBallSortLevel,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
+  recordActivePlayTime,
   selectModeLevel,
   setActiveGameMode,
   updatePlayerDisplayName,
@@ -83,11 +89,16 @@ export interface GameSaveState {
     movesUsed: number,
     parMoves: number,
   ) => LevelCompletionOutcome;
+  completeDailyChallenge: (
+    dateKey: string,
+    movesUsed: number,
+  ) => DailyChallengeCompletionOutcome;
   claimDailyReward: () => DailyRewardClaimResult;
   claimStarChest: (chestId: string) => StarChestClaimResult;
   buyBooster: (boosterId: BoosterId) => BoosterPurchaseResult;
   useBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   buyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
+  recordPlayTime: (deltaSeconds: number) => void;
   resetLocalProgress: () => void;
   exportSaveData: () => { ok: boolean; filename: string; content: string; error?: string };
   previewImportSave: (rawText: string) => ParseImportResult;
@@ -358,6 +369,21 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const completeDailyChallenge = useCallback(
+    (dateKey: string, movesUsed: number) => {
+      const outcome = completeDailyChallengeInProfile(
+        profileRef.current,
+        dateKey,
+        movesUsed,
+      );
+      if (outcome.ok) {
+        persistProfile(outcome.profile);
+      }
+      return outcome;
+    },
+    [persistProfile],
+  );
+
   const claimDailyReward = useCallback(() => {
     const result = claimDailyRewardPure(profileRef.current);
     if (result.ok) {
@@ -433,8 +459,19 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const recordPlayTime = useCallback(
+    (deltaSeconds: number) => {
+      const next = recordActivePlayTime(profileRef.current, deltaSeconds);
+      if (next !== profileRef.current) {
+        persistProfile(next);
+      }
+    },
+    [persistProfile],
+  );
+
   const resetLocalProgress = useCallback(() => {
     const fresh = createDefaultPlayerProfile();
+    clearAllActiveRuns();
     conflictActiveRef.current = false;
     setConflictInfo(null);
     persistProfile(fresh, { forceOverwrite: true });
@@ -474,6 +511,7 @@ export function useGameSave(): GameSaveState {
       };
     }
 
+    clearAllActiveRuns();
     conflictActiveRef.current = false;
     pendingFlushRef.current = false;
     setConflictInfo(null);
@@ -503,6 +541,7 @@ export function useGameSave(): GameSaveState {
     if (!reloaded.ok && reloaded.source !== 'backup_recovered') {
       return false;
     }
+    clearAllActiveRuns();
     conflictActiveRef.current = false;
     pendingFlushRef.current = false;
     setConflictInfo(null);
@@ -545,11 +584,13 @@ export function useGameSave(): GameSaveState {
     chooseLevel,
     completeWaterLevel,
     completeBallLevel,
+    completeDailyChallenge,
     claimDailyReward,
     claimStarChest,
     buyBooster,
     useBooster,
     buyAndUseBooster,
+    recordPlayTime,
     resetLocalProgress,
     exportSaveData,
     previewImportSave,

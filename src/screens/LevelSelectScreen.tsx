@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Clock, Lock, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Lock, Search, Star } from 'lucide-react';
 import { soundService } from '../audio/soundService';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
+import { LEVEL_DIFFICULTY_RANGES } from '../game/level-generation/difficultyConfig';
 import {
   filterPagedLevelNumbers,
+  findNearestMatchingLevelPage,
   type LevelListFilter,
 } from '../game/shared/gameplayPolish';
 import {
@@ -32,14 +34,15 @@ const LEVELS_PER_PAGE = 50;
 const DIFFICULTY_RANGES: Array<{
   id: DifficultyCategory;
   label: string;
-  startLevel: number;
+  minLevel: number;
+  maxLevel: number;
 }> = [
-  { id: 'beginner', label: 'Beginner (1–20)', startLevel: 1 },
-  { id: 'easy', label: 'Easy (21–80)', startLevel: 21 },
-  { id: 'medium', label: 'Medium (81–180)', startLevel: 81 },
-  { id: 'hard', label: 'Hard (181–320)', startLevel: 181 },
-  { id: 'expert', label: 'Expert (321–430)', startLevel: 321 },
-  { id: 'master', label: 'Master (431–500)', startLevel: 431 },
+  { id: 'beginner', label: 'Beginner (1–20)', ...LEVEL_DIFFICULTY_RANGES.beginner },
+  { id: 'easy', label: 'Easy (21–80)', ...LEVEL_DIFFICULTY_RANGES.easy },
+  { id: 'medium', label: 'Medium (81–180)', ...LEVEL_DIFFICULTY_RANGES.medium },
+  { id: 'hard', label: 'Hard (181–320)', ...LEVEL_DIFFICULTY_RANGES.hard },
+  { id: 'expert', label: 'Expert (321–430)', ...LEVEL_DIFFICULTY_RANGES.expert },
+  { id: 'master', label: 'Master (431–500)', ...LEVEL_DIFFICULTY_RANGES.master },
 ];
 
 const LEVEL_FILTER_OPTIONS: Array<{ id: LevelListFilter; label: string }> = [
@@ -56,6 +59,8 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
 }) => {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
   const [levelFilter, setLevelFilter] = useState<LevelListFilter>('all');
+  const [jumpInput, setJumpInput] = useState('');
+  const [highlightedLevel, setHighlightedLevel] = useState<number | null>(null);
   const [pageIndex, setPageIndex] = useState(() =>
     Math.floor((profile.progression[initialMode].currentLevel - 1) / LEVELS_PER_PAGE),
   );
@@ -78,20 +83,45 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
     progression,
     levelFilter,
   );
+  const filterMatchInfo =
+    levelFilter === 'all'
+      ? null
+      : findNearestMatchingLevelPage(
+          progression,
+          levelFilter,
+          pageIndex,
+          LEVELS_PER_PAGE,
+          totalLevels,
+        );
   const currentOnThisPage =
     progression.currentLevel >= pageStart && progression.currentLevel <= pageEnd;
 
   const handleModeSwitch = (mode: GameMode) => {
     soundService.play('tap');
     setSelectedMode(mode);
+    setHighlightedLevel(null);
     setPageIndex(
       Math.floor((profile.progression[mode].currentLevel - 1) / LEVELS_PER_PAGE),
     );
   };
 
-  const jumpToLevel = (levelNumber: number) => {
+  const jumpToLevel = (levelNumber: number, highlight: boolean = false) => {
+    const clamped = Math.max(1, Math.min(totalLevels, Math.floor(levelNumber)));
     soundService.play('tap');
-    setPageIndex(Math.floor((levelNumber - 1) / LEVELS_PER_PAGE));
+    setPageIndex(Math.floor((clamped - 1) / LEVELS_PER_PAGE));
+    setHighlightedLevel(highlight ? clamped : null);
+  };
+
+  const handleJumpSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const parsed = Number.parseInt(jumpInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    const clamped = Math.max(1, Math.min(totalLevels, parsed));
+    if (levelFilter !== 'all') {
+      setLevelFilter('all');
+    }
+    jumpToLevel(clamped, true);
+    setJumpInput(String(clamped));
   };
 
   const playableRangeLabel = playableCount === 1 ? '1' : `1–${playableCount}`;
@@ -143,36 +173,71 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             </div>
           </div>
 
-          {/* Difficulty Tier Quick Jump */}
-          <div className="flex flex-wrap items-center gap-2">
-            {DIFFICULTY_RANGES.map((range) => {
-              const isInRange =
-                pageStart <= range.startLevel + 49 && pageEnd >= range.startLevel;
-              return (
-                <button
-                  key={range.id}
-                  type="button"
-                  onClick={() => jumpToLevel(range.startLevel)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                    isInRange
-                      ? 'bg-indigo-500/25 border-indigo-400/50 text-white'
-                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  {range.label}
-                </button>
-              );
-            })}
+          {/* Difficulty Tier Quick Jump + Direct Level Jump */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {DIFFICULTY_RANGES.map((range) => {
+                const isInRange =
+                  pageStart <= range.maxLevel && pageEnd >= range.minLevel;
+                return (
+                  <button
+                    key={range.id}
+                    type="button"
+                    data-testid={`difficulty-tier-${range.id}`}
+                    aria-pressed={isInRange}
+                    onClick={() => jumpToLevel(range.minLevel)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                      isInRange
+                        ? 'bg-indigo-500/25 border-indigo-400/50 text-white'
+                        : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {range.label}
+                  </button>
+                );
+              })}
 
-            {!currentOnThisPage && (
+              {!currentOnThisPage && (
+                <button
+                  type="button"
+                  onClick={() => jumpToLevel(progression.currentLevel, true)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  Current: Level {progression.currentLevel}
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={handleJumpSubmit}
+              className="flex items-center gap-1.5"
+              aria-label="Jump to level number"
+            >
+              <label htmlFor="level-jump-input" className="sr-only">
+                Jump to level number (1 to {totalLevels})
+              </label>
+              <input
+                id="level-jump-input"
+                type="number"
+                min={1}
+                max={totalLevels}
+                inputMode="numeric"
+                value={jumpInput}
+                onChange={(e) => setJumpInput(e.target.value)}
+                placeholder={`Go #1–${totalLevels}`}
+                data-testid="level-jump-input"
+                className="w-28 min-h-[36px] px-2.5 rounded-xl bg-white/8 border border-white/15 text-xs text-white placeholder-slate-400 font-mono-num focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
               <button
-                type="button"
-                onClick={() => jumpToLevel(progression.currentLevel)}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border border-amber-300/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                type="submit"
+                data-testid="level-jump-submit"
+                aria-label="Go to entered level"
+                className="min-h-[36px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
-                Current: Level {progression.currentLevel}
+                <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Go</span>
               </button>
-            )}
+            </form>
           </div>
         </GlassPanel>
 
@@ -187,6 +252,11 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 {playableCount < totalLevels
                   ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now.`
                   : `All ${totalLevels} ${modeDisplayName} levels ready to play.`}
+                {filterMatchInfo && (
+                  <span className="ml-2 text-indigo-200/90 font-mono-num">
+                    · {filterMatchInfo.totalMatchingCount} matching across {totalLevels}
+                  </span>
+                )}
               </p>
             </div>
 
@@ -258,22 +328,42 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               data-testid="level-filter-empty"
             >
               <p className="text-sm text-slate-300">
-                No levels on this page match the{' '}
+                {filterMatchInfo && filterMatchInfo.totalMatchingCount === 0
+                  ? `No levels in ${modeDisplayName} currently match the `
+                  : 'No levels on this page match the '}
                 <span className="font-semibold text-white">
                   {LEVEL_FILTER_OPTIONS.find((opt) => opt.id === levelFilter)?.label}
                 </span>{' '}
                 filter.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  soundService.play('tap');
-                  setLevelFilter('all');
-                }}
-                className="min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/25 border border-indigo-400/50 text-white hover:bg-indigo-500/35 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-              >
-                Show All Levels
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {filterMatchInfo &&
+                  filterMatchInfo.nearestPageIndex !== null &&
+                  filterMatchInfo.firstMatchLevelOnNearestPage !== null && (
+                    <button
+                      type="button"
+                      data-testid="level-filter-jump-match"
+                      onClick={() => {
+                        soundService.play('tap');
+                        setPageIndex(filterMatchInfo.nearestPageIndex!);
+                      }}
+                      className="min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/25 border border-sky-400/50 text-sky-100 hover:bg-sky-500/35 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                    >
+                      Jump to Page {filterMatchInfo.nearestPageIndex + 1} (Level{' '}
+                      {filterMatchInfo.firstMatchLevelOnNearestPage})
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundService.play('tap');
+                    setLevelFilter('all');
+                  }}
+                  className="min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/25 border border-indigo-400/50 text-white hover:bg-indigo-500/35 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                >
+                  Show All Levels
+                </button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3">
@@ -283,6 +373,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                 const playable = isLevelPlayable(selectedMode, num);
                 const canEnter = record.unlocked && playable;
                 const isCurrent = num === progression.currentLevel && canEnter;
+                const isHighlighted = num === highlightedLevel;
 
                 return (
                   <button
@@ -312,7 +403,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                           : !playable
                             ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
                             : 'bg-white/[0.03] border-white/[0.07] text-slate-500 cursor-not-allowed'
-                    }`}
+                    } ${isHighlighted ? 'ring-2 ring-amber-300 border-amber-300/80' : ''}`}
                   >
                     <span className="font-mono-num text-sm sm:text-base font-bold">
                       {num}

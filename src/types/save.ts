@@ -2,7 +2,7 @@ import type { PlayerProfile } from './profile';
 
 export const CURRENT_SAVE_VERSION = 1;
 
-export type AppMilestoneTag = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7';
+export type AppMilestoneTag = 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9' | 'M10';
 
 export interface SaveEnvelopeV1 {
   schemaVersion: 1;

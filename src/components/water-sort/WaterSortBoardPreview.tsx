@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useId, useRef } from 'react';
+import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
 import type { PuzzleColorId } from '../../types/game';
+import { PuzzleSvgGradientDefs } from '../shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from './WaterBottleSvg';
 
 export interface ActivePourAnimation {
@@ -37,20 +39,48 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
   disabled = false,
   onBottleTap,
 }) => {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const gradientPrefix = `ws-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onBottleTap === 'function';
   const compact = containers.length >= 9;
   const pourDirection =
     pouringMove && pouringMove.toIndex < pouringMove.fromIndex ? 'left' : 'right';
 
+  const handleBoardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isInteractive || disabled) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+
+    const targetEl = event.target as HTMLElement | null;
+    const currentAttr = targetEl?.getAttribute?.('data-container-index');
+    const currentIndex = currentAttr !== null && currentAttr !== undefined ? Number(currentAttr) : null;
+    const nextIndex = resolveArrowNavigationIndex(
+      event.key,
+      Number.isInteger(currentIndex) ? currentIndex : null,
+      containers.length,
+    );
+    if (nextIndex === null) return;
+
+    const nextButton = boardRef.current?.querySelector<HTMLButtonElement>(
+      `[data-container-index="${nextIndex}"]`,
+    );
+    if (nextButton) {
+      event.preventDefault();
+      nextButton.focus();
+    }
+  };
+
   return (
     <div
+      ref={boardRef}
+      onKeyDown={handleBoardKeyDown}
       className={`w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
         compact
-          ? 'gap-x-2 gap-y-4 sm:gap-x-5 sm:gap-y-7 py-3 sm:py-5'
+          ? 'gap-x-2 gap-y-6 sm:gap-x-5 sm:gap-y-7 py-4 sm:py-5'
           : 'gap-x-2.5 gap-y-7 sm:gap-x-6 sm:gap-y-9 py-5 sm:py-6'
       }`}
       data-testid="water-sort-board"
     >
+      <PuzzleSvgGradientDefs prefix={gradientPrefix} mode="water" />
       {containers.map((layers, idx) => {
         const hintRole =
           hintMove?.fromIndex === idx
@@ -80,6 +110,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = ({
             isHinted={hintRole !== null}
             hintRole={hintRole}
             reducedMotion={reducedMotion}
+            gradientPrefix={gradientPrefix}
             onSelect={onBottleTap}
           />
         );

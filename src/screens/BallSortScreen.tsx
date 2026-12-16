@@ -15,13 +15,16 @@ import {
   addExtraTube,
   canAddExtraTube,
   createInitialBallSortState,
+  encodeBallBoardLayoutKey,
   findSuggestedBallMove,
   formatInvalidBallMoveMessage,
+  hasAnyValidBallMove,
   isTubeCompleted,
   MAX_EXTRA_TUBES_PER_RUN,
   restartBallLevel,
   tapTube,
   undoBallMove,
+  type BallSortMove,
   type BallSortState,
 } from '../game/ball-sort/ballSortEngine';
 import type { BuyAndUseBoosterResult } from '../hooks/useGameSave';
@@ -32,8 +35,21 @@ import {
   resolvePlayableBallLevel,
   TOTAL_BALL_LEVELS,
 } from '../progression/levelCatalog';
+import { hasOpenModal } from '../components/shared/modalFocus';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
-import { getLiveStarPace, parseGameplayShortcut } from '../game/shared/gameplayPolish';
+import {
+  getLiveStarPace,
+  parseGameplayShortcut,
+  parsePauseKeyAction,
+  resolveArrowNavigationIndex,
+  shouldIgnoreKeyboardShortcut,
+} from '../game/shared/gameplayPolish';
+import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
+import {
+  clearActiveRun,
+  loadActiveBallRun,
+  saveActiveBallRun,
+} from '../storage/activeRunStorage';
 import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { LevelCompletionOutcome } from '../systems/profileManager';
@@ -49,6 +65,7 @@ interface BallSortScreenProps {
   ) => LevelCompletionOutcome;
   onUseBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   onBuyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
+  onRecordPlayTime: (deltaSeconds: number) => void;
   onAdvanceToLevel: (levelNumber: number) => void;
   onOpenLevelSelect: () => void;
   onOpenSettings: () => void;
@@ -62,6 +79,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   onCompleteLevel,
   onUseBooster,
   onBuyAndUseBooster,
+  onRecordPlayTime,
   onAdvanceToLevel,
   onOpenLevelSelect,
   onOpenSettings,
@@ -103,13 +121,31 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     levelDef.hasPlayableConfiguration && boardValidation.valid,
   );
 
-  const [gameState, setGameState] = useState<BallSortState>(() =>
-    createInitialBallSortState({
-      levelNumber: levelDef.levelNumber,
-      capacity: levelDef.capacity,
-      tubes: levelDef.previewContainers ?? [],
-    }),
-  );
+  const [{ initialGameState, restoredFromActiveRun }] = useState(() => {
+    const restored = isPlayableBoard
+      ? loadActiveBallRun({
+          playerId: profile.playerId,
+          slot: 'ball',
+          levelNumber: levelDef.levelNumber,
+          seed: levelDef.seed,
+          capacity: levelDef.capacity,
+          expectedStartingTubes: levelDef.previewContainers ?? [],
+        })
+      : null;
+
+    return {
+      initialGameState:
+        restored ??
+        createInitialBallSortState({
+          levelNumber: levelDef.levelNumber,
+          capacity: levelDef.capacity,
+          tubes: levelDef.previewContainers ?? [],
+        }),
+      restoredFromActiveRun: restored !== null,
+    };
+  });
+
+  const [gameState, setGameState] = useState<BallSortState>(initialGameState);
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
@@ -121,9 +157,11 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     useState<LevelCompletionOutcome | null>(null);
 
   const [statusNote, setStatusNote] = useState<string>(() =>
-    requestedLevel !== initialPlayableLevel
-      ? `Adjusted Level ${requestedLevel} to playable Level ${initialPlayableLevel}.`
-      : 'Tap a tube to lift its top ball, then tap an empty or matching tube to move.',
+    restoredFromActiveRun
+      ? `Resumed Level ${levelDef.levelNumber} at ${initialGameState.moves} move${initialGameState.moves === 1 ? '' : 's'}.`
+      : requestedLevel !== initialPlayableLevel
+        ? `Adjusted Level ${requestedLevel} to playable Level ${initialPlayableLevel}.`
+        : 'Tap a tube to lift its top ball, then tap an empty or matching tube to move.',
   );
   const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
   const [invalidTubeIndex, setInvalidTubeIndex] = useState<number | null>(null);
@@ -137,6 +175,9 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const recordedWinForRunRef = useRef<boolean>(false);
+  const hintCacheRef = useRef<{ key: string; move: BallSortMove | null } | null>(
+    null,
+  );
   const gameStateRef = useRef<BallSortState>(gameState);
   gameStateRef.current = gameState;
 
@@ -163,9 +204,39 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
+  useEffect(() => {
+    if (!isPlayableBoard) return;
+    if (gameState.isCompleted) {
+      clearActiveRun('ball');
+      return;
+    }
+    if (gameState.moves > 0 || gameState.extraTubesAdded > 0) {
+      saveActiveBallRun({
+        playerId: profile.playerId,
+        slot: 'ball',
+        seed: levelDef.seed,
+        state: gameState,
+      });
+    } else {
+      clearActiveRun('ball');
+    }
+  }, [gameState, isPlayableBoard, levelDef.seed, profile.playerId]);
+
+  const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
+    active:
+      isPlayableBoard &&
+      !paused &&
+      !restartConfirmOpen &&
+      purchasePromptBooster === null &&
+      !victoryOpen &&
+      !gameState.isCompleted,
+    onFlushPlayTime: onRecordPlayTime,
+  });
+
   const loadBoardForLevel = useCallback(
     (targetLevel: number) => {
       clearTransientTimers();
+      clearActiveRun('ball');
       const safeLevel = resolvePlayableBallLevel(targetLevel);
       const def = getSeededLevelDefinition('ball', safeLevel);
       const validation = validateGeneratedLevelConfiguration(
@@ -237,22 +308,26 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     onPauseStateChange?.(paused);
   }, [paused, onPauseStateChange]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (victoryOpen || restartConfirmOpen || purchasePromptBooster !== null) return;
-      if (event.key === 'Escape' || event.key.toLowerCase() === 'p') {
-        setPaused((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [victoryOpen, restartConfirmOpen, purchasePromptBooster]);
-
   const completedIndices = useMemo(
     () =>
       gameState.tubes.map((tube) => isTubeCompleted(tube, gameState.capacity)),
     [gameState.tubes, gameState.capacity],
   );
+
+  const hasValidMoves = useMemo(
+    () => (isPlayableBoard && !gameState.isCompleted ? hasAnyValidBallMove(gameState) : true),
+    [gameState, isPlayableBoard],
+  );
+
+  const getCachedSuggestedMove = useCallback((state: BallSortState): BallSortMove | null => {
+    const key = encodeBallBoardLayoutKey(state);
+    if (hintCacheRef.current?.key === key) {
+      return hintCacheRef.current.move;
+    }
+    const move = findSuggestedBallMove(state);
+    hintCacheRef.current = { key, move };
+    return move;
+  }, []);
 
   const handleTubeTap = useCallback(
     (tubeIndex: number) => {
@@ -327,6 +402,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
         if (result.state.isCompleted && !recordedWinForRunRef.current) {
           recordedWinForRunRef.current = true;
+          clearActiveRun('ball');
+          flushPlayTime();
           const outcome = onCompleteLevel(
             levelDef.levelNumber,
             result.state.moves,
@@ -368,11 +445,12 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         }
       }
     },
-    [isPlayableBoard, levelDef.levelNumber, levelDef.parMoves, onCompleteLevel, paused, reducedMotion],
+    [flushPlayTime, isPlayableBoard, levelDef.levelNumber, levelDef.parMoves, onCompleteLevel, paused, reducedMotion],
   );
 
   const executeRestart = useCallback(() => {
     clearTransientTimers();
+    clearActiveRun('ball');
     recordedWinForRunRef.current = false;
     setMovedToIndex(null);
     setInvalidTubeIndex(null);
@@ -423,7 +501,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
   const applyHintAction = useCallback(
     (consumeFirst: boolean) => {
-      const suggestion = findSuggestedBallMove(gameState);
+      const suggestion = getCachedSuggestedMove(gameState);
       if (!suggestion) {
         soundService.play('invalid');
         setHintMove(null);
@@ -447,7 +525,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         `Hint: Move Tube ${suggestion.fromIndex + 1} → Tube ${suggestion.toIndex + 1}.`,
       );
     },
-    [gameState, onUseBooster],
+    [gameState, getCachedSuggestedMove, onUseBooster],
   );
 
   const applyExtraTubeAction = useCallback(
@@ -489,7 +567,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setPurchasePromptBooster(null);
       return;
     }
-    if (boosterId === 'hint' && (gameState.isCompleted || !findSuggestedBallMove(gameState))) {
+    if (boosterId === 'hint' && (gameState.isCompleted || !getCachedSuggestedMove(gameState))) {
       setPurchasePromptBooster(null);
       setStatusNote('No valid moves remain — no coins spent.');
       return;
@@ -538,7 +616,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
     if (action === 'hint') {
       if (gameState.isCompleted) return;
-      const suggestion = findSuggestedBallMove(gameState);
+      const suggestion = getCachedSuggestedMove(gameState);
       if (!suggestion) {
         setHintMove(null);
         setStatusNote('No valid moves remain — try Undo, Extra Tube, or Restart Level.');
@@ -586,16 +664,64 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   handleActionSelectRef.current = handleActionSelect;
 
   useEffect(() => {
-    const onShortcutKeyDown = (event: KeyboardEvent) => {
-      if (paused || victoryOpen || restartConfirmOpen || purchasePromptBooster !== null) {
+    const onScreenKeyDown = (event: KeyboardEvent) => {
+      const hasBlockingModal =
+        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null;
+      const activeEl = document.activeElement;
+
+      const pauseAction = parsePauseKeyAction(
+        event,
+        {
+          paused,
+          hasBlockingModal,
+          hasOpenDialog: hasOpenModal() || paused || hasBlockingModal,
+        },
+        activeEl,
+      );
+      if (pauseAction === 'open_pause') {
+        event.preventDefault();
+        setPaused(true);
         return;
       }
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) {
+      if (pauseAction === 'toggle_pause') {
+        event.preventDefault();
+        setPaused((prev) => !prev);
         return;
       }
-      const action = parseGameplayShortcut(event, gameStateRef.current.tubes.length);
+
+      if (paused || hasBlockingModal || hasOpenModal()) {
+        return;
+      }
+
+      if (
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        !shouldIgnoreKeyboardShortcut(event, activeEl) &&
+        (activeEl === null ||
+          activeEl === document.body ||
+          activeEl === document.documentElement)
+      ) {
+        const nextIdx = resolveArrowNavigationIndex(
+          event.key,
+          null,
+          gameStateRef.current.tubes.length,
+        );
+        if (nextIdx !== null) {
+          const btn = document.querySelector<HTMLButtonElement>(
+            `[data-testid="ball-sort-board"] [data-container-index="${nextIdx}"]`,
+          );
+          if (btn) {
+            event.preventDefault();
+            btn.focus();
+            return;
+          }
+        }
+      }
+
+      const action = parseGameplayShortcut(
+        event,
+        gameStateRef.current.tubes.length,
+        activeEl,
+      );
       if (!action) return;
       if (action.type === 'container') {
         handleTubeTap(action.index);
@@ -607,8 +733,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         handleActionSelectRef.current('restart');
       }
     };
-    window.addEventListener('keydown', onShortcutKeyDown);
-    return () => window.removeEventListener('keydown', onShortcutKeyDown);
+    window.addEventListener('keydown', onScreenKeyDown);
+    return () => window.removeEventListener('keydown', onScreenKeyDown);
   }, [handleTubeTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
 
   const bestMovesDisplay =
@@ -644,6 +770,45 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
             {statusNote}
           </p>
         </GlassPanel>
+
+        {isPlayableBoard && !gameState.isCompleted && !hasValidMoves && (
+          <GlassPanel
+            subtle
+            className="px-4 py-3 rounded-2xl max-w-xl w-full border-amber-400/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2.5"
+            data-testid="ball-dead-end-banner"
+          >
+            <p className="text-xs sm:text-sm text-amber-100 leading-snug">
+              No valid moves remain on this board.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {gameState.history.length > 0 && (
+                <GameButton
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => handleActionSelect('undo')}
+                >
+                  Undo Move
+                </GameButton>
+              )}
+              {canAddExtraTube(gameState).allowed && (
+                <GameButton
+                  variant="violet"
+                  className="px-3 py-1.5 text-xs"
+                  onClick={() => handleActionSelect('extra_container')}
+                >
+                  + Extra Tube
+                </GameButton>
+              )}
+              <GameButton
+                variant="ghost"
+                className="px-3 py-1.5 text-xs"
+                onClick={executeRestart}
+              >
+                Restart
+              </GameButton>
+            </div>
+          </GlassPanel>
+        )}
 
         <GlassPanel className="w-full px-3 sm:px-8 py-5 sm:py-8">
           {isPlayableBoard ? (
@@ -682,7 +847,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 )}
               </div>
               <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
-                Keys: 1–9 Select · Z Undo · H Hint · R Restart · M Mute · P Pause
+                Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause
               </p>
               {gameState.isCompleted && !victoryOpen && (
                 <div className="pt-3 flex justify-center">
@@ -780,10 +945,11 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           <p className="text-sm text-slate-300 leading-relaxed">
             This will reset all tubes back to the starting layout and clear your current undo history. Restarting is always free.
           </p>
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <GameButton
               variant="secondary"
               fullWidth
+              className="px-3 text-sm"
               onClick={() => setRestartConfirmOpen(false)}
             >
               Keep Playing
@@ -791,10 +957,11 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
             <GameButton
               variant="violet"
               fullWidth
+              className="px-3 text-sm"
               onClick={executeRestart}
               data-testid="confirm-restart-btn"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4 shrink-0" />
               <span>Restart Level</span>
             </GameButton>
           </div>

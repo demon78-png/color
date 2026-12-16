@@ -585,6 +585,25 @@ export function findSuggestedMove(
   return null;
 }
 
+export function encodeWaterBoardLayoutKey(state: WaterSortState): string {
+  return `${state.capacity}:${state.bottles.map((b) => b.join(',')).join('|')}`;
+}
+
+export function hasAnyValidWaterMove(state: WaterSortState): boolean {
+  if (state.isCompleted) return false;
+  const n = state.bottles.length;
+  for (let from = 0; from < n; from += 1) {
+    if (state.bottles[from].length === 0) continue;
+    for (let to = 0; to < n; to += 1) {
+      if (from === to) continue;
+      if (canPour(state.bottles, from, to, state.capacity).valid) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function formatInvalidPourMessage(reason?: InvalidPourReason): string {
   switch (reason) {
     case 'empty_source':

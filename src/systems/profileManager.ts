@@ -5,6 +5,7 @@ import {
 } from '../achievements/achievementDefinitions';
 import {
   createInitialBoosterInventory,
+  createInitialDailyChallengeState,
   createInitialDailyRewardsState,
   createInitialEconomyState,
   createInitialStarChestsState,
@@ -12,7 +13,7 @@ import {
   FIRST_CLEAR_COIN_REWARD,
   INITIAL_COIN_BALANCE,
 } from '../economy/economyConfig';
-import { awardCoins } from '../economy/economyService';
+import { awardCoins, hasProcessedRewardKey } from '../economy/economyService';
 import {
   createInitialModeProgression,
   getLevelProgress,
@@ -35,6 +36,90 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
 };
 
 export { FIRST_CLEAR_COIN_REWARD };
+
+export function getAchievementRewardKey(achievementId: string): string {
+  return `achievement:${achievementId}`;
+}
+
+function hasAchievementPayoutRecorded(
+  profile: PlayerProfile,
+  achievementId: string,
+): boolean {
+  const key = getAchievementRewardKey(achievementId);
+  if (hasProcessedRewardKey(profile, key)) {
+    return true;
+  }
+  const transactions = Array.isArray(profile.economy?.transactions)
+    ? profile.economy.transactions
+    : [];
+  return transactions.some(
+    (txn) => txn.source === 'achievement_reward' && txn.rewardId === achievementId,
+  );
+}
+
+export function payoutUnlockedAchievements(
+  profile: PlayerProfile,
+  nowIso: string = new Date().toISOString(),
+  options: { onlyBackfillUnpaid?: boolean } = {},
+): {
+  profile: PlayerProfile;
+  coinsAwarded: number;
+  paidAchievements: AchievementDefinition[];
+} {
+  let updatedProfile = profile;
+  let coinsAwarded = 0;
+  const paidAchievements: AchievementDefinition[] = [];
+
+  for (const def of ACHIEVEMENT_DEFINITIONS) {
+    const progress = updatedProfile.achievements[def.id];
+    if (!progress?.unlocked) continue;
+    if (hasAchievementPayoutRecorded(updatedProfile, def.id)) continue;
+
+    const rewardResult = awardCoins(updatedProfile, {
+      amount: def.rewardCoins,
+      source: 'achievement_reward',
+      rewardId: def.id,
+      idempotencyKey: getAchievementRewardKey(def.id),
+      nowIso: options.onlyBackfillUnpaid
+        ? nowIso
+        : progress.unlockedAtIso ?? nowIso,
+    });
+
+    if (rewardResult.ok) {
+      updatedProfile = rewardResult.profile;
+      coinsAwarded += def.rewardCoins;
+      paidAchievements.push(def);
+    }
+  }
+
+  return {
+    profile: updatedProfile,
+    coinsAwarded,
+    paidAchievements,
+  };
+}
+
+/**
+ * Controlled one-time backfill for existing pre-M10 saves where an achievement
+ * already has `unlocked === true` but no payout transaction or processed key exists yet.
+ */
+export function backfillUnlockedAchievementRewards(
+  profile: PlayerProfile,
+  nowIso: string = new Date().toISOString(),
+): {
+  profile: PlayerProfile;
+  backfilledCount: number;
+  coinsAwarded: number;
+} {
+  const res = payoutUnlockedAchievements(profile, nowIso, {
+    onlyBackfillUnpaid: true,
+  });
+  return {
+    profile: res.profile,
+    backfilledCount: res.paidAchievements.length,
+    coinsAwarded: res.coinsAwarded,
+  };
+}
 
 export function createDefaultPlayerProfile(nowIso: string = new Date().toISOString()): PlayerProfile {
   return {
@@ -63,6 +148,7 @@ export function createDefaultPlayerProfile(nowIso: string = new Date().toISOStri
     economy: createInitialEconomyState(),
     dailyRewards: createInitialDailyRewardsState(),
     starChests: createInitialStarChestsState(),
+    dailyChallenge: createInitialDailyChallengeState(),
   };
 }
 
@@ -91,6 +177,28 @@ export function updatePlayerDisplayName(
     ...profile,
     lastActiveIso: nowIso,
     displayName: cleaned.length > 0 ? cleaned : profile.displayName,
+  };
+}
+
+export function recordActivePlayTime(
+  profile: PlayerProfile,
+  deltaSeconds: number,
+  nowIso: string = new Date().toISOString(),
+): PlayerProfile {
+  if (typeof deltaSeconds !== 'number' || !Number.isFinite(deltaSeconds)) {
+    return profile;
+  }
+  const safeDelta = Math.max(0, Math.floor(deltaSeconds));
+  if (safeDelta <= 0) {
+    return profile;
+  }
+  return {
+    ...profile,
+    lastActiveIso: nowIso,
+    statistics: {
+      ...profile.statistics,
+      totalPlayTimeSeconds: profile.statistics.totalPlayTimeSeconds + safeDelta,
+    },
   };
 }
 
@@ -146,6 +254,7 @@ export interface WaterSortCompletionOutcome {
   coinsAwarded: number;
   firstClearCoinsAwarded: number;
   starBonusCoinsAwarded: number;
+  achievementCoinsAwarded: number;
   isNewBestMoves: boolean;
   previousBestMoves: number | null;
   newlyUnlockedAchievements?: AchievementDefinition[];
@@ -233,6 +342,25 @@ function completeModeLevel(
     }
   }
 
+  if (nextAchievements.dual_master) {
+    const waterReached10 = nextProgression.water.highestUnlockedLevel >= 10 ? 1 : 0;
+    const ballReached10 = nextProgression.ball.highestUnlockedLevel >= 10 ? 1 : 0;
+    const dualProgress = Math.min(
+      nextAchievements.dual_master.target,
+      waterReached10 + ballReached10,
+    );
+    const unlocked = dualProgress >= nextAchievements.dual_master.target;
+    nextAchievements.dual_master = {
+      ...nextAchievements.dual_master,
+      progress: nextAchievements.dual_master.unlocked
+        ? nextAchievements.dual_master.target
+        : dualProgress,
+      unlocked: nextAchievements.dual_master.unlocked || unlocked,
+      unlockedAtIso:
+        nextAchievements.dual_master.unlockedAtIso ?? (unlocked ? nowIso : null),
+    };
+  }
+
   let updatedProfile: PlayerProfile = {
     ...profile,
     lastActiveIso: nowIso,
@@ -292,6 +420,10 @@ function completeModeLevel(
     return !wasUnlocked && isNowUnlocked;
   });
 
+  const achievementPayout = payoutUnlockedAchievements(updatedProfile, nowIso);
+  updatedProfile = achievementPayout.profile;
+  const achievementCoinsAwarded = achievementPayout.coinsAwarded;
+
   const coinsAwarded = firstClearCoinsAwarded + starBonusCoinsAwarded;
 
   return {
@@ -299,6 +431,7 @@ function completeModeLevel(
     coinsAwarded,
     firstClearCoinsAwarded,
     starBonusCoinsAwarded,
+    achievementCoinsAwarded,
     isNewBestMoves,
     previousBestMoves: prevRecord.bestMoves,
     newlyUnlockedAchievements,

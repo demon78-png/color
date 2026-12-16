@@ -18,6 +18,7 @@ interface BallTubeSvgProps {
   isHinted?: boolean;
   hintRole?: 'from' | 'to' | null;
   reducedMotion?: boolean;
+  gradientPrefix?: string;
   onSelect?: (tubeIndex: number) => void;
 }
 
@@ -41,9 +42,12 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
   isHinted = false,
   hintRole = null,
   reducedMotion = false,
+  gradientPrefix,
   onSelect,
 }) => {
   const uid = useId().replace(/:/g, '');
+  const useSharedGradients = Boolean(gradientPrefix);
+  const tubeWallGradId = gradientPrefix ? `${gradientPrefix}-tube-wall` : `tube-wall-${uid}`;
   const ballRadius = 15.2;
   const ballDiameter = ballRadius * 2;
   const bottomCenterY = 154;
@@ -87,14 +91,16 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       role={interactive ? undefined : 'img'}
       aria-label={interactive ? undefined : tubeLabel}
     >
-      <defs>
-        <linearGradient id={`tube-wall-${uid}`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
-          <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
-          <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
-          <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
-        </linearGradient>
-      </defs>
+      {!useSharedGradients && (
+        <defs>
+          <linearGradient id={tubeWallGradId} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
+            <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
+            <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
+            <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+          </linearGradient>
+        </defs>
+      )}
 
       {/* Ground shadow */}
       <ellipse
@@ -117,7 +123,9 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
         const isTopBall = idx === visibleBalls.length - 1;
         const baseCy = bottomCenterY - idx * stepY;
         const selectedCy = isSelected && isTopBall ? 8 : baseCy;
-        const ballGradId = `ball-grad-${uid}-${idx}`;
+        const ballGradId = gradientPrefix
+          ? `${gradientPrefix}-ball-${colorId}`
+          : `ball-grad-${uid}-${idx}`;
         const dropClass =
           isMoveTarget && isTopBall && !reducedMotion ? 'animate-ball-drop' : '';
 
@@ -131,14 +139,16 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
                   : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              <defs>
-                <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
-                  <stop offset="22%" stopColor={swatch.light} />
-                  <stop offset="62%" stopColor={swatch.base} />
-                  <stop offset="100%" stopColor={swatch.dark} />
-                </radialGradient>
-              </defs>
+              {!useSharedGradients && (
+                <defs>
+                  <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                    <stop offset="22%" stopColor={swatch.light} />
+                    <stop offset="62%" stopColor={swatch.base} />
+                    <stop offset="100%" stopColor={swatch.dark} />
+                  </radialGradient>
+                </defs>
+              )}
 
               {isSelected && isTopBall && (
                 <circle
@@ -192,7 +202,7 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       {/* Glass wall overlay */}
       <path
         d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
-        fill={`url(#tube-wall-${uid})`}
+        fill={`url(#${tubeWallGradId})`}
         stroke={
           isSelected
             ? 'rgba(216,180,254,0.92)'
@@ -247,6 +257,7 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       aria-label={tubeLabel}
       aria-pressed={isSelected}
       data-testid={`ball-tube-${tubeIndex}`}
+      data-container-index={tubeIndex}
       data-selected={isSelected ? 'true' : 'false'}
       data-completed={isCompleted ? 'true' : 'false'}
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${

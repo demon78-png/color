@@ -1,5 +1,6 @@
 import { getModeSummaryStats } from '../progression/levelCatalog';
 import { getLocalDateKey } from '../rewards/dailyRewardsService';
+import { backfillUnlockedAchievementRewards } from '../systems/profileManager';
 import type { PlayerProfile } from '../types/profile';
 import {
   CURRENT_SAVE_VERSION,
@@ -237,7 +238,10 @@ export function importSaveToStorage(
     return { ok: false, error: parsed.error };
   }
 
-  const saveResult = saveProfileToStorage(parsed.envelope.profile, adapter, {
+  const backfilled = backfillUnlockedAchievementRewards(parsed.envelope.profile);
+  const importedProfile = backfilled.profile;
+
+  const saveResult = saveProfileToStorage(importedProfile, adapter, {
     forceOverwrite: true,
     writerId,
   });
@@ -249,14 +253,17 @@ export function importSaveToStorage(
     };
   }
 
+  const finalEnvelope: SaveEnvelopeV1 = {
+    ...parsed.envelope,
+    profile: importedProfile,
+    saveRevision: saveResult.saveRevision,
+    savedAtIso: saveResult.savedAtIso ?? parsed.envelope.savedAtIso,
+  };
+
   return {
     ok: true,
-    envelope: {
-      ...parsed.envelope,
-      saveRevision: saveResult.saveRevision,
-      savedAtIso: saveResult.savedAtIso ?? parsed.envelope.savedAtIso,
-    },
-    summary: parsed.summary,
+    envelope: finalEnvelope,
+    summary: buildImportSaveSummary(finalEnvelope),
     saveResult,
   };
 }

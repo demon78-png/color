@@ -1,6 +1,7 @@
 import { createInitialAchievementsMap } from '../achievements/achievementDefinitions';
 import {
   createInitialBoosterInventory,
+  createInitialDailyChallengeState,
   createInitialDailyRewardsState,
   createInitialEconomyState,
   createInitialStarChestsState,
@@ -13,9 +14,14 @@ import {
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
-import { createDefaultPlayerProfile, DEFAULT_PLAYER_SETTINGS } from '../systems/profileManager';
+import {
+  backfillUnlockedAchievementRewards,
+  createDefaultPlayerProfile,
+  DEFAULT_PLAYER_SETTINGS,
+} from '../systems/profileManager';
 import type {
   BoosterId,
+  DailyChallengeState,
   DailyRewardsState,
   EconomyState,
   EconomyTransaction,
@@ -35,7 +41,7 @@ import { generateLocalPlayerId } from '../utils/id';
 
 export const SAVE_STORAGE_KEY = 'color_sorting_game_save_v1';
 export const SAVE_BACKUP_KEY = 'color_sorting_game_save_v1_backup';
-export const CURRENT_APP_MILESTONE: AppMilestoneTag = 'M7';
+export const CURRENT_APP_MILESTONE: AppMilestoneTag = 'M10';
 
 export interface StorageAdapter {
   getItem(key: string): string | null;
@@ -99,6 +105,7 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'settings',
     'boosters',
     'dailyRewards',
+    'dailyChallenge',
     'starChests',
     'achievements',
     'economy',
@@ -213,6 +220,7 @@ function sanitizeEconomy(
   ballProg: ModeProgressionState,
   claimedChestIds: string[],
   dailyRewards: DailyRewardsState,
+  dailyChallenge: DailyChallengeState,
 ): EconomyState {
   const baseline = createInitialEconomyState();
   const validTransactions: EconomyTransaction[] = [];
@@ -286,6 +294,12 @@ function sanitizeEconomy(
   if (dailyRewards.lastClaimDateKey) {
     keySet.add(`daily_reward:${dailyRewards.lastClaimDateKey}`);
   }
+  for (const completedDate of dailyChallenge.completedDateKeys) {
+    keySet.add(`daily_challenge:${completedDate}`);
+  }
+  if (dailyChallenge.lastCompletedDateKey) {
+    keySet.add(`daily_challenge:${dailyChallenge.lastCompletedDateKey}`);
+  }
 
   return {
     transactions: validTransactions.length > 0 ? validTransactions : baseline.transactions,
@@ -313,6 +327,38 @@ function sanitizeDailyRewards(raw: unknown): DailyRewardsState {
     cycleDayIndex,
     totalClaims: sanitizePositiveInt(raw.totalClaims, baseline.totalClaims),
     lastClaimedCycleDay,
+  };
+}
+
+function sanitizeDailyChallenge(raw: unknown): DailyChallengeState {
+  const baseline = createInitialDailyChallengeState();
+  if (!isPlainRecord(raw)) return baseline;
+  const completedDateKeys = Array.isArray(raw.completedDateKeys)
+    ? Array.from(
+        new Set(raw.completedDateKeys.filter((k): k is string => isValidLocalDateKey(k))),
+      ).slice(-90)
+    : baseline.completedDateKeys;
+  const lastCompletedDateKey = isValidLocalDateKey(raw.lastCompletedDateKey)
+    ? raw.lastCompletedDateKey
+    : completedDateKeys.length > 0
+      ? completedDateKeys[completedDateKeys.length - 1]
+      : null;
+  const streakCount = sanitizePositiveInt(raw.streakCount, baseline.streakCount);
+  const bestStreak = Math.max(
+    streakCount,
+    sanitizePositiveInt(raw.bestStreak, baseline.bestStreak),
+  );
+  const totalCompleted = Math.max(
+    completedDateKeys.length,
+    sanitizePositiveInt(raw.totalCompleted, baseline.totalCompleted),
+  );
+
+  return {
+    lastCompletedDateKey,
+    streakCount,
+    bestStreak,
+    totalCompleted,
+    completedDateKeys,
   };
 }
 
@@ -355,6 +401,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
   const ballProg = sanitizeModeProgression(rawProg.ball, 'ball');
   const starChests = sanitizeStarChests(raw.starChests);
   const dailyRewards = sanitizeDailyRewards(raw.dailyRewards);
+  const dailyChallenge = sanitizeDailyChallenge(raw.dailyChallenge);
   const boosters = sanitizeBoosters(raw.boosters);
   const economy = sanitizeEconomy(
     raw.economy,
@@ -362,6 +409,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     ballProg,
     starChests.claimedChestIds,
     dailyRewards,
+    dailyChallenge,
   );
 
   return {
@@ -406,6 +454,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     economy,
     dailyRewards,
     starChests,
+    dailyChallenge,
   };
 }
 
@@ -594,7 +643,10 @@ export function verifyPersistedPrimarySave(
       !Array.isArray(profile.starChests.claimedChestIds) ||
       !isPlainRecord(profile.achievements) ||
       !isPlainRecord(profile.statistics) ||
-      !isPlainRecord(profile.settings)
+      !isPlainRecord(profile.settings) ||
+      (expected.profile.dailyChallenge !== undefined &&
+        (!isPlainRecord(profile.dailyChallenge) ||
+          !Array.isArray(profile.dailyChallenge.completedDateKeys)))
     ) {
       return false;
     }
@@ -661,16 +713,20 @@ export function loadSavedProfile(
   if (primary.valid && primary.envelope) {
     const env = primary.envelope;
     const rev = sanitizeRevision(env.saveRevision, 0);
+    const backfillRes = backfillUnlockedAchievementRewards(env.profile);
+    const hydratedProfile = backfillRes.profile;
+    const needsPersist =
+      primary.migratedFromVersion !== undefined || backfillRes.backfilledCount > 0;
 
-    if (primary.migratedFromVersion !== undefined) {
-      const saveRes = saveProfileToStorage(env.profile, adapter, {
+    if (needsPersist) {
+      const saveRes = saveProfileToStorage(hydratedProfile, adapter, {
         forceOverwrite: true,
       });
       return {
         ok: true,
-        source: 'migrated',
+        source: primary.migratedFromVersion !== undefined ? 'migrated' : 'storage',
         migratedFromVersion: primary.migratedFromVersion,
-        profile: env.profile,
+        profile: hydratedProfile,
         saveRevision: saveRes.ok ? saveRes.saveRevision : rev,
         savedAtIso: saveRes.savedAtIso ?? env.savedAtIso,
         lastWriterId: env.lastWriterId,
@@ -695,7 +751,7 @@ export function loadSavedProfile(
     return {
       ok: true,
       source: 'storage',
-      profile: env.profile,
+      profile: hydratedProfile,
       saveRevision: rev,
       savedAtIso: env.savedAtIso,
       lastWriterId: env.lastWriterId,
@@ -706,7 +762,7 @@ export function loadSavedProfile(
 
   // Primary missing or corrupted: attempt single-pass recovery from valid local backup
   if (backup.valid && backup.envelope) {
-    const recoveredProfile = backup.envelope.profile;
+    const recoveredProfile = backfillUnlockedAchievementRewards(backup.envelope.profile).profile;
     const writeRes = saveProfileToStorage(recoveredProfile, adapter, {
       forceOverwrite: true,
     });
