@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { soundService } from './audio/soundService';
 import { OfflineIndicator } from './components/shared/OfflineIndicator';
 import { shouldIgnoreKeyboardShortcut } from './game/shared/gameplayPolish';
@@ -7,6 +7,7 @@ import { useGameSave } from './hooks/useGameSave';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { MainMenuScreen } from './screens/MainMenuScreen';
 import { clearActiveRun } from './storage/activeRunStorage';
+import { attemptPwaUpdateWithFlush } from './storage/saveFlushCoordinator';
 import type { AppScreen, GameMode } from './types/game';
 
 const ModeSelectScreen = lazy(() =>
@@ -112,6 +113,11 @@ export default function App() {
   );
   const [isPaused, setIsPaused] = useState(false);
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
+  const [pwaUpdateBusy, setPwaUpdateBusy] = useState(false);
+  const [pwaUpdateBlocked, setPwaUpdateBlocked] = useState<{
+    reason: 'conflict' | 'failed';
+    message: string;
+  } | null>(null);
   const didMountFocusRef = useRef(false);
 
   const toggleMasterMute = useCallback(() => {
@@ -121,10 +127,22 @@ export default function App() {
   // Listen for Service Worker update availability notifications
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onUpdateAvailable = () => setPwaUpdateAvailable(true);
+    const onUpdateAvailable = () => {
+      setPwaUpdateAvailable(true);
+    };
     window.addEventListener('csg:pwa-update-available', onUpdateAvailable);
     return () => window.removeEventListener('csg:pwa-update-available', onUpdateAvailable);
   }, []);
+
+  // Clear blocked warning once underlying conflict or storage warning resolves
+  useEffect(() => {
+    if (!pwaUpdateBlocked) return;
+    if (pwaUpdateBlocked.reason === 'conflict' && !conflictInfo && saveHealth === 'saved') {
+      setPwaUpdateBlocked(null);
+    } else if (pwaUpdateBlocked.reason === 'failed' && saveHealth === 'saved') {
+      setPwaUpdateBlocked(null);
+    }
+  }, [conflictInfo, pwaUpdateBlocked, saveHealth]);
 
   // Expose live state for automated browser checks and accessibility inspection
   useEffect(() => {
@@ -282,6 +300,28 @@ export default function App() {
     [chooseLevel, profile.progression],
   );
 
+  const handleApplyPwaUpdate = useCallback(async () => {
+    if (pwaUpdateBusy) return;
+    setPwaUpdateBusy(true);
+    setPwaUpdateBlocked(null);
+    try {
+      const outcome = await attemptPwaUpdateWithFlush({
+        flushPendingSave,
+        applyUpdate: () => {
+          window.dispatchEvent(new CustomEvent('csg:pwa-apply-update'));
+        },
+      });
+      if (!outcome.reloaded && outcome.blockedReason && outcome.bannerMessage) {
+        setPwaUpdateBlocked({
+          reason: outcome.blockedReason,
+          message: outcome.bannerMessage,
+        });
+      }
+    } finally {
+      setPwaUpdateBusy(false);
+    }
+  }, [flushPendingSave, pwaUpdateBusy]);
+
   const handleBackFromSettings = useCallback(() => {
     if (
       returnScreen === 'water_sort' ||
@@ -300,26 +340,60 @@ export default function App() {
 
       {pwaUpdateAvailable && (
         <div
-          role="status"
+          role={pwaUpdateBlocked ? 'alert' : 'status'}
           data-testid="pwa-update-banner"
-          className="w-full bg-sky-950/90 border-b border-sky-400/30 px-4 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm text-sky-100"
+          className={`w-full border-b px-4 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 text-xs sm:text-sm ${
+            pwaUpdateBlocked
+              ? 'bg-amber-950/95 border-amber-400/40 text-amber-100'
+              : 'bg-sky-950/90 border-sky-400/30 text-sky-100'
+          }`}
         >
-          <span>A newer offline version is ready. Active puzzles are saved automatically before reload.</span>
+          <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+            {pwaUpdateBlocked && (
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <span
+              data-testid={pwaUpdateBlocked ? 'pwa-update-blocked-notice' : 'pwa-update-ready-notice'}
+              className="leading-snug"
+            >
+              {pwaUpdateBlocked
+                ? pwaUpdateBlocked.message
+                : 'A newer offline version is ready. Active puzzles are saved automatically before reload.'}
+            </span>
+          </div>
           <div className="flex items-center gap-2 shrink-0">
+            {pwaUpdateBlocked?.reason === 'conflict' && screen !== 'settings' && (
+              <button
+                type="button"
+                data-testid="pwa-resolve-conflict-btn"
+                onClick={() => navigateTo('settings')}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-300/40 text-xs font-semibold text-amber-100 cursor-pointer"
+              >
+                Resolve in Settings
+              </button>
+            )}
             <button
               type="button"
+              disabled={pwaUpdateBusy}
+              data-testid="pwa-update-action-btn"
               onClick={() => {
-                flushPendingSave();
-                window.dispatchEvent(new CustomEvent('csg:pwa-apply-update'));
+                void handleApplyPwaUpdate();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-300/35 text-xs font-semibold text-white cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold text-white cursor-pointer disabled:opacity-60 ${
+                pwaUpdateBlocked
+                  ? 'bg-amber-500/30 hover:bg-amber-500/45 border-amber-300/45'
+                  : 'bg-sky-500/25 hover:bg-sky-500/40 border-sky-300/35'
+              }`}
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reload</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${pwaUpdateBusy ? 'animate-spin' : ''}`} />
+              <span>{pwaUpdateBlocked ? 'Retry Update' : 'Reload'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setPwaUpdateAvailable(false)}
+              onClick={() => {
+                setPwaUpdateAvailable(false);
+                setPwaUpdateBlocked(null);
+              }}
               aria-label="Dismiss update notice"
               className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
             >

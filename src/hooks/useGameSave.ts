@@ -30,6 +30,10 @@ import {
   type ParseImportResult,
 } from '../storage/saveExportImport';
 import {
+  flushPendingProfileSave,
+  type FlushSaveResult,
+} from '../storage/saveFlushCoordinator';
+import {
   loadSavedProfile,
   readSaveEnvelopeFromStorage,
   SAVE_STORAGE_KEY,
@@ -106,7 +110,7 @@ export interface GameSaveState {
   applyImportedSave: (rawText: string) => { ok: boolean; summary?: ImportSaveSummary; error?: string };
   resolveConflictUseExternal: () => boolean;
   resolveConflictKeepCurrent: () => boolean;
-  flushPendingSave: () => void;
+  flushPendingSave: () => FlushSaveResult;
   dismissStatusMessage: () => void;
 }
 
@@ -151,13 +155,13 @@ export function useGameSave(): GameSaveState {
     (
       next: PlayerProfile,
       options: { forceOverwrite?: boolean; skipIfUnchanged?: boolean } = {},
-    ) => {
+    ): boolean => {
       profileRef.current = next;
       setProfile(next);
 
       if (conflictActiveRef.current && !options.forceOverwrite) {
         pendingFlushRef.current = true;
-        return;
+        return false;
       }
 
       const result = saveProfileToStorage(next, undefined, {
@@ -183,7 +187,7 @@ export function useGameSave(): GameSaveState {
         setStatusMessage(
           'Another open tab updated your save. Open Settings to reload the newer save or keep this tab’s progress.',
         );
-        return;
+        return false;
       }
 
       if (!result.ok) {
@@ -193,7 +197,7 @@ export function useGameSave(): GameSaveState {
         setStatusMessage(
           result.error ?? 'Could not persist local save; keeping progress in memory.',
         );
-        return;
+        return false;
       }
 
       pendingFlushRef.current = false;
@@ -209,28 +213,64 @@ export function useGameSave(): GameSaveState {
       }
       setSaveHealth('saved');
       setSaveStatus('ready');
+      return true;
     },
     [],
   );
 
-  const flushPendingSave = useCallback(() => {
-    if (!pendingFlushRef.current || conflictActiveRef.current) {
-      return;
-    }
-    const result = saveProfileToStorage(profileRef.current, undefined, {
+  const flushPendingSave = useCallback((): FlushSaveResult => {
+    const flushResult = flushPendingProfileSave({
+      profile: profileRef.current,
+      pendingFlush: pendingFlushRef.current,
+      conflictActive: conflictActiveRef.current,
       expectedRevision: revisionRef.current,
       writerId: tabWriterIdRef.current,
-      skipIfUnchanged: true,
     });
-    if (result.ok) {
+
+    if (flushResult.status === 'saved') {
       pendingFlushRef.current = false;
-      revisionRef.current = result.saveRevision;
-      setSaveRevision(result.saveRevision);
-      if (result.savedAtIso) setLastSavedAtIso(result.savedAtIso);
-      if (result.backupWritten) setHasValidBackup(true);
+      conflictActiveRef.current = false;
+      setConflictInfo(null);
+      revisionRef.current = flushResult.saveRevision;
+      setSaveRevision(flushResult.saveRevision);
+      if (flushResult.savedAtIso) setLastSavedAtIso(flushResult.savedAtIso);
+      if (flushResult.backupWritten) setHasValidBackup(true);
       setSaveHealth('saved');
       setSaveStatus('ready');
+      return flushResult;
     }
+
+    if (flushResult.status === 'conflict') {
+      conflictActiveRef.current = true;
+      const latest = readSaveEnvelopeFromStorage();
+      if (latest.ok && latest.envelope) {
+        setConflictInfo({
+          externalRevision:
+            flushResult.externalRevision ?? latest.envelope.saveRevision ?? 1,
+          externalSavedAtIso: latest.envelope.savedAtIso,
+          externalSummary: buildImportSaveSummary(latest.envelope),
+        });
+      }
+      setSaveHealth('conflict');
+      setSaveStatus('warning');
+      setStatusMessage(
+        'Another open tab updated your save. Open Settings to reload the newer save or keep this tab’s progress.',
+      );
+      return flushResult;
+    }
+
+    if (flushResult.status === 'failed') {
+      pendingFlushRef.current = true;
+      setSaveHealth('warning');
+      setSaveStatus('warning');
+      setStatusMessage(
+        flushResult.error ??
+          'Could not persist local save; keeping progress in memory.',
+      );
+      return flushResult;
+    }
+
+    return flushResult;
   }, []);
 
   useEffect(() => {
@@ -563,9 +603,11 @@ export function useGameSave(): GameSaveState {
   const resolveConflictKeepCurrent = useCallback(() => {
     conflictActiveRef.current = false;
     setConflictInfo(null);
-    persistProfile(profileRef.current, { forceOverwrite: true });
-    setStatusMessage('Kept this tab’s progress and updated your local save.');
-    return true;
+    const saved = persistProfile(profileRef.current, { forceOverwrite: true });
+    if (saved) {
+      setStatusMessage('Kept this tab’s progress and updated your local save.');
+    }
+    return saved;
   }, [persistProfile]);
 
   const dismissStatusMessage = useCallback(() => {
