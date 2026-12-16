@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Volume2, VolumeX } from 'lucide-react';
+import { Maximize2, Minimize2, Pause, Volume2, VolumeX } from 'lucide-react';
 import { soundService } from '../../audio/soundService';
 import type { GameMode } from '../../types/game';
 import type { DifficultyCategory } from '../../types/level';
@@ -13,7 +13,9 @@ interface GameHudBarProps {
   moves: number;
   coins: number;
   masterMuted?: boolean;
+  isFullscreen?: boolean;
   onToggleMute?: () => void;
+  onToggleFullscreen?: () => void;
   onOpenPause: () => void;
 }
 
@@ -24,7 +26,9 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
   moves,
   coins,
   masterMuted = false,
+  isFullscreen = false,
   onToggleMute,
+  onToggleFullscreen,
   onOpenPause,
 }) => {
   const modeTitle = mode === 'water' ? 'Water Sort' : 'Ball Sort';
@@ -40,7 +44,7 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
             onOpenPause();
           }}
           aria-label="Open pause menu"
-          className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
         >
           <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
@@ -60,6 +64,27 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+        {onToggleFullscreen && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundService.play('tap');
+              onToggleFullscreen();
+            }}
+            aria-label={isFullscreen ? 'Exit fullscreen (F)' : 'Enter fullscreen (F)'}
+            aria-pressed={isFullscreen}
+            data-testid="hud-fullscreen-toggle"
+            className="hidden sm:inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4 sm:w-5 sm:h-5" />
+            ) : (
+              <Maximize2 className="w-4 h-4 sm:w-5 sm:h-5" />
+            )}
+          </button>
+        )}
+
         {onToggleMute && (
           <button
             type="button"
@@ -74,7 +99,7 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
             aria-label={masterMuted ? 'Unmute all audio (M)' : 'Mute all audio (M)'}
             aria-pressed={masterMuted}
             data-testid="hud-mute-toggle"
-            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 ${
+            className={`inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation ${
               masterMuted ? 'text-rose-300 border-rose-400/30' : 'text-slate-200'
             }`}
           >

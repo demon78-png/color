@@ -304,15 +304,28 @@ export function useGameSave(): GameSaveState {
         flushPendingSave();
       }
     };
-    const onPageHide = () => flushPendingSave();
+    const onWindowBlur = () => {
+      soundService.configure({}, { windowFocused: false });
+    };
+    const onWindowFocus = () => {
+      soundService.configure({}, { windowFocused: true });
+    };
+    const onPageHide = () => {
+      soundService.configure({}, { pageVisible: false });
+      flushPendingSave();
+    };
     const onBeforeUnload = () => flushPendingSave();
 
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('beforeunload', onBeforeUnload);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };

@@ -2,13 +2,27 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { soundService } from './audio/soundService';
 import { OfflineIndicator } from './components/shared/OfflineIndicator';
+import {
+  dismissTopmostModal,
+  hasOpenModal,
+  subscribeModalStack,
+} from './components/shared/modalFocus';
 import { shouldIgnoreKeyboardShortcut } from './game/shared/gameplayPolish';
 import { useGameSave } from './hooks/useGameSave';
+import {
+  resolvePlatformBackAction,
+  shouldArmBackGuard,
+} from './navigation/backNavigation';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { MainMenuScreen } from './screens/MainMenuScreen';
 import { clearActiveRun } from './storage/activeRunStorage';
 import { attemptPwaUpdateWithFlush } from './storage/saveFlushCoordinator';
 import type { AppScreen, GameMode } from './types/game';
+import {
+  isCurrentlyFullscreen,
+  isFullscreenSupported,
+  toggleDocumentFullscreen,
+} from './utils/fullscreen';
 
 const ModeSelectScreen = lazy(() =>
   import('./screens/ModeSelectScreen').then((m) => ({ default: m.ModeSelectScreen })),
@@ -112,6 +126,9 @@ export default function App() {
     profile.activeMode,
   );
   const [isPaused, setIsPaused] = useState(false);
+  const [modalOpen, setModalOpen] = useState(() => hasOpenModal());
+  const [isFullscreen, setIsFullscreen] = useState(() => isCurrentlyFullscreen());
+  const fullscreenSupported = isFullscreenSupported();
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
   const [pwaUpdateBusy, setPwaUpdateBusy] = useState(false);
   const [pwaUpdateBlocked, setPwaUpdateBlocked] = useState<{
@@ -119,10 +136,24 @@ export default function App() {
     message: string;
   } | null>(null);
   const didMountFocusRef = useRef(false);
+  const historyGuardArmedRef = useRef(false);
+  const screenRef = useRef<AppScreen>(screen);
+  const returnScreenRef = useRef<AppScreen>(returnScreen);
+  const isPausedRef = useRef<boolean>(isPaused);
+
+  screenRef.current = screen;
+  returnScreenRef.current = returnScreen;
+  isPausedRef.current = isPaused;
 
   const toggleMasterMute = useCallback(() => {
     updateSettings({ masterMuted: !profile.settings.masterMuted });
   }, [profile.settings.masterMuted, updateSettings]);
+
+  const handleToggleFullscreen = useCallback(() => {
+    void toggleDocumentFullscreen().then((next) => {
+      setIsFullscreen(next);
+    });
+  }, []);
 
   // Listen for Service Worker update availability notifications
   useEffect(() => {
@@ -180,18 +211,85 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return subscribeModalStack(() => {
+      setModalOpen(hasOpenModal());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onFullscreenChange = () => {
+      setIsFullscreen(isCurrentlyFullscreen());
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const shouldArm = shouldArmBackGuard({
+      screen,
+      isPaused,
+      hasOpenModal: modalOpen,
+    });
+    if (shouldArm && !historyGuardArmedRef.current) {
+      try {
+        window.history.pushState({ csgBackGuard: true }, '', window.location.href);
+        historyGuardArmedRef.current = true;
+      } catch {
+        // Ignore restricted history contexts
+      }
+    }
+  }, [isPaused, modalOpen, screen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      historyGuardArmedRef.current = false;
+      const resolution = resolvePlatformBackAction({
+        screen: screenRef.current,
+        returnScreen: returnScreenRef.current,
+        isPaused: isPausedRef.current,
+        hasOpenModal: hasOpenModal(),
+      });
+
+      if (resolution.action === 'dismiss_modal') {
+        dismissTopmostModal();
+        return;
+      }
+
+      if (resolution.action === 'open_pause') {
+        window.dispatchEvent(new CustomEvent('csg:request-pause'));
+        return;
+      }
+
+      if (resolution.action === 'navigate') {
+        setIsPaused(false);
+        setScreen(resolution.target);
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     const onGlobalKeyDown = (event: KeyboardEvent) => {
       if (shouldIgnoreKeyboardShortcut(event, document.activeElement)) {
         return;
       }
-      if (event.key.toLowerCase() === 'm') {
+      const lower = event.key.toLowerCase();
+      if (lower === 'm') {
         toggleMasterMute();
+      } else if (lower === 'f' && fullscreenSupported) {
+        event.preventDefault();
+        handleToggleFullscreen();
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [toggleMasterMute]);
+  }, [fullscreenSupported, handleToggleFullscreen, toggleMasterMute]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -335,7 +433,7 @@ export default function App() {
   }, [returnScreen]);
 
   return (
-    <div className="app-backdrop min-h-screen w-full text-slate-100 flex flex-col">
+    <div className="app-backdrop min-h-[100dvh] w-full text-slate-100 flex flex-col safe-area-shell">
       <OfflineIndicator />
 
       {pwaUpdateAvailable && (
@@ -463,6 +561,8 @@ export default function App() {
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={() => setScreen('main_menu')}
             onToggleMasterMute={toggleMasterMute}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
           />
         )}
@@ -479,6 +579,8 @@ export default function App() {
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={() => setScreen('main_menu')}
             onToggleMasterMute={toggleMasterMute}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
           />
         )}
@@ -502,6 +604,8 @@ export default function App() {
             onOpenSettings={() => navigateTo('settings')}
             onBack={() => setScreen('main_menu')}
             onToggleMasterMute={toggleMasterMute}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
           />
         )}

@@ -10,6 +10,8 @@ import {
 function createFakeAudioContext() {
   let startedOscillators = 0;
   let resumeCalls = 0;
+  let suspendCalls = 0;
+  let state: AudioContextState = 'suspended';
 
   const makeParam = (): AudioParamLike => ({
     setValueAtTime: () => {},
@@ -20,12 +22,19 @@ function createFakeAudioContext() {
   const destination: AudioNodeLike = { connect: () => {} };
 
   const context: AudioContextLike = {
-    state: 'suspended',
+    get state() {
+      return state;
+    },
     currentTime: 0,
     sampleRate: 44100,
     destination,
     resume: async () => {
       resumeCalls += 1;
+      state = 'running';
+    },
+    suspend: async () => {
+      suspendCalls += 1;
+      state = 'suspended';
     },
     createOscillator: () => ({
       type: 'sine',
@@ -46,6 +55,7 @@ function createFakeAudioContext() {
     context,
     getStartedOscillators: () => startedOscillators,
     getResumeCalls: () => resumeCalls,
+    getSuspendCalls: () => suspendCalls,
   };
 }
 
@@ -129,6 +139,37 @@ test('manages ambient music lifecycle safely across unlock, pause, visibility, a
   // Disabling music or master muting stops loop cleanly
   service.configure({ musicEnabled: false });
   assert.equal(service.isMusicPlaying(), false);
+});
+
+test('suspends running AudioContext on page hide or window blur and resumes cleanly on return', () => {
+  const fake = createFakeAudioContext();
+  let nextId = 1;
+  const service = createSoundService({
+    createAudioContext: () => fake.context,
+    setTimer: () => nextId++,
+    clearTimer: () => {},
+  });
+
+  service.configure({ masterMuted: false, soundEnabled: true, musicEnabled: true });
+  assert.equal(service.unlockFromGesture(), true);
+  assert.equal(fake.context.state, 'running');
+  assert.equal(service.isMusicPlaying(), true);
+
+  // Window blur suspends running AudioContext and halts ambient music
+  service.configure({}, { windowFocused: false });
+  assert.equal(service.isMusicPlaying(), false);
+  assert.equal(fake.getSuspendCalls(), 1);
+  assert.equal(fake.context.state, 'suspended');
+
+  // Window focus resumes music and context cleanly
+  service.configure({}, { windowFocused: true });
+  assert.equal(service.isMusicPlaying(), true);
+  assert.equal(fake.context.state, 'running');
+
+  // Page hidden (e.g. Android app switch) also suspends
+  service.configure({}, { pageVisible: false });
+  assert.equal(service.isMusicPlaying(), false);
+  assert.equal(fake.getSuspendCalls(), 2);
 });
 
 test('handles unavailable Web Audio API gracefully without throwing', () => {

@@ -1,24 +1,42 @@
-const activeModalStack: string[] = [];
+interface OpenModalEntry {
+  id: string;
+  onDismiss?: () => void;
+}
 
-export function registerOpenModal(id: string): void {
-  const existingIndex = activeModalStack.indexOf(id);
+const activeModalStack: OpenModalEntry[] = [];
+const modalStackListeners = new Set<() => void>();
+
+function notifyModalStackListeners(): void {
+  modalStackListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function registerOpenModal(id: string, onDismiss?: () => void): void {
+  const existingIndex = activeModalStack.findIndex((entry) => entry.id === id);
   if (existingIndex !== -1) {
     activeModalStack.splice(existingIndex, 1);
   }
-  activeModalStack.push(id);
+  activeModalStack.push({ id, onDismiss });
+  notifyModalStackListeners();
 }
 
 export function unregisterOpenModal(id: string): void {
-  const index = activeModalStack.indexOf(id);
+  const index = activeModalStack.findIndex((entry) => entry.id === id);
   if (index !== -1) {
     activeModalStack.splice(index, 1);
+    notifyModalStackListeners();
   }
 }
 
 export function isTopmostModal(id: string): boolean {
   return (
     activeModalStack.length > 0 &&
-    activeModalStack[activeModalStack.length - 1] === id
+    activeModalStack[activeModalStack.length - 1].id === id
   );
 }
 
@@ -26,8 +44,28 @@ export function hasOpenModal(): boolean {
   return activeModalStack.length > 0;
 }
 
+export function dismissTopmostModal(): boolean {
+  if (activeModalStack.length === 0) {
+    return false;
+  }
+  const topmost = activeModalStack[activeModalStack.length - 1];
+  if (typeof topmost.onDismiss === 'function') {
+    topmost.onDismiss();
+    return true;
+  }
+  return false;
+}
+
+export function subscribeModalStack(listener: () => void): () => void {
+  modalStackListeners.add(listener);
+  return () => {
+    modalStackListeners.delete(listener);
+  };
+}
+
 export function clearOpenModalStackForTests(): void {
   activeModalStack.length = 0;
+  notifyModalStackListeners();
 }
 
 const FOCUSABLE_SELECTOR = [

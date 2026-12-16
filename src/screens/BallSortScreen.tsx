@@ -72,6 +72,8 @@ interface BallSortScreenProps {
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
   onToggleMasterMute?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
 }
 
@@ -86,6 +88,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   onOpenSettings,
   onReturnMainMenu,
   onToggleMasterMute,
+  isFullscreen = false,
+  onToggleFullscreen,
   onPauseStateChange,
 }) => {
   const requestedLevel = profile.progression.ball.currentLevel;
@@ -764,8 +768,19 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         handleActionSelectRef.current('restart');
       }
     };
+    const onRequestPause = () => {
+      const hasBlockingModal =
+        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || hasOpenModal();
+      if (!paused && !hasBlockingModal) {
+        setPaused(true);
+      }
+    };
     window.addEventListener('keydown', onScreenKeyDown);
-    return () => window.removeEventListener('keydown', onScreenKeyDown);
+    window.addEventListener('csg:request-pause', onRequestPause);
+    return () => {
+      window.removeEventListener('keydown', onScreenKeyDown);
+      window.removeEventListener('csg:request-pause', onRequestPause);
+    };
   }, [handleTubeTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
 
   const bestMovesDisplay =
@@ -798,7 +813,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
+    <div className="flex-1 flex flex-col justify-between">
       <GameHudBar
         mode="ball"
         levelNumber={levelDef.levelNumber}
@@ -806,7 +821,9 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         moves={gameState.moves}
         coins={profile.coinBalance}
         masterMuted={profile.settings.masterMuted}
+        isFullscreen={isFullscreen}
         onToggleMute={onToggleMasterMute}
+        onToggleFullscreen={onToggleFullscreen}
         onOpenPause={() => setPaused(true)}
       />
 
@@ -902,7 +919,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 )}
               </div>
               <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
-                Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause
+                Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
               {gameState.isCompleted && !victoryOpen && (
                 <div className="pt-3 flex justify-center">

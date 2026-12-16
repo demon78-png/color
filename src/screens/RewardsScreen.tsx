@@ -125,7 +125,7 @@ export const RewardsScreen: React.FC<RewardsScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Rewards & Boosters"
         subtitle="Daily gifts, star chests & coin booster shop"

@@ -67,8 +67,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
       onKeyDown={handleBoardKeyDown}
       className={`w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
         compact
-          ? 'gap-x-2 gap-y-6 sm:gap-x-5 sm:gap-y-7 py-4 sm:py-5'
-          : 'gap-x-2.5 gap-y-7 sm:gap-x-6 sm:gap-y-9 py-5 sm:py-6'
+          ? 'gap-x-2 gap-y-3.5 sm:gap-x-5 sm:gap-y-7 py-2 sm:py-5'
+          : 'gap-x-2.5 gap-y-5 sm:gap-x-6 sm:gap-y-9 py-3.5 sm:py-6'
       }`}
       data-testid="ball-sort-board"
     >

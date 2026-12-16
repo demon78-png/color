@@ -29,6 +29,8 @@ export default defineConfig(() => {
           theme_color: '#080c1e',
           background_color: '#080c1e',
           display: 'standalone',
+          orientation: 'any',
+          categories: ['games', 'puzzle'],
           start_url: './',
           scope: './',
           icons: [
@@ -108,7 +110,7 @@ export default defineConfig(() => {
         devOptions: {
           enabled: true,
           type: 'module',
-          navigateFallback: '/index.html',
+          navigateFallback: 'index.html',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

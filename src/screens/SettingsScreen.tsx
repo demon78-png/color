@@ -17,6 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { soundService } from '../audio/soundService';
+import { APP_VERSION } from '../config/appInfo';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
@@ -272,7 +273,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   })();
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Settings"
         subtitle="Audio controls, accessibility & local save"
@@ -363,7 +364,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   Local Save, Backup &amp; Offline
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-300/80">
-                  Save Schema v{CURRENT_SAVE_VERSION} · Revision #{saveRevision} · Player ID{' '}
+                  v{APP_VERSION} · Save Schema v{CURRENT_SAVE_VERSION} · Revision #{saveRevision} · Player ID{' '}
                   <span className="font-mono-num">{profile.playerId}</span>
                 </p>
               </div>

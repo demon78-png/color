@@ -63,6 +63,7 @@ export interface AudioContextLike {
   readonly sampleRate?: number;
   readonly destination: AudioNodeLike;
   resume(): Promise<void>;
+  suspend?(): Promise<void> | void;
   createOscillator(): OscillatorNodeLike;
   createGain(): GainNodeLike;
   createBiquadFilter?(): BiquadFilterNodeLike;
@@ -88,7 +89,7 @@ export interface SoundService {
   isMusicPlaying(): boolean;
   configure(
     settings: Partial<AudioSettingsSnapshot>,
-    options?: { isPaused?: boolean; pageVisible?: boolean },
+    options?: { isPaused?: boolean; pageVisible?: boolean; windowFocused?: boolean },
   ): void;
   unlockFromGesture(): boolean;
   play(effect: SoundEffectId): boolean;
@@ -151,6 +152,7 @@ export function createSoundService(
   let settings: AudioSettingsSnapshot = { ...DEFAULT_AUDIO_SETTINGS };
   let isPaused = false;
   let pageVisible = true;
+  let windowFocused = true;
   let hasUserUnlocked = false;
   let ctx: AudioContextLike | null = null;
   let musicTimerId: number | null = null;
@@ -167,6 +169,20 @@ export function createSoundService(
     return ctx;
   }
 
+  function suspendContextIfBackgrounded(): void {
+    if (!ctx || typeof ctx.suspend !== 'function') return;
+    if ((!pageVisible || !windowFocused) && ctx.state === 'running') {
+      try {
+        const result = ctx.suspend();
+        if (result && typeof (result as Promise<void>).catch === 'function') {
+          void (result as Promise<void>).catch(() => {});
+        }
+      } catch {
+        // Ignore suspend errors cleanly
+      }
+    }
+  }
+
   function isSfxAllowed(): boolean {
     return !settings.masterMuted && settings.soundEnabled;
   }
@@ -176,7 +192,8 @@ export function createSoundService(
       !settings.masterMuted &&
       settings.musicEnabled &&
       !isPaused &&
-      pageVisible
+      pageVisible &&
+      windowFocused
     );
   }
 
@@ -304,6 +321,12 @@ export function createSoundService(
   }
 
   function syncMusicLoop(): void {
+    if (!pageVisible || !windowFocused) {
+      stopMusic();
+      suspendContextIfBackgrounded();
+      return;
+    }
+
     if (hasUserUnlocked && isMusicAllowed()) {
       if (musicTimerId === null) {
         scheduleNextAmbientPhrase();
@@ -322,7 +345,7 @@ export function createSoundService(
 
   function configure(
     nextSettings: Partial<AudioSettingsSnapshot>,
-    options?: { isPaused?: boolean; pageVisible?: boolean },
+    options?: { isPaused?: boolean; pageVisible?: boolean; windowFocused?: boolean },
   ): void {
     settings = { ...settings, ...nextSettings };
     if (typeof options?.isPaused === 'boolean') {
@@ -330,6 +353,9 @@ export function createSoundService(
     }
     if (typeof options?.pageVisible === 'boolean') {
       pageVisible = options.pageVisible;
+    }
+    if (typeof options?.windowFocused === 'boolean') {
+      windowFocused = options.windowFocused;
     }
     syncMusicLoop();
   }

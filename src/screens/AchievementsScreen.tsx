@@ -21,7 +21,7 @@ export const AchievementsScreen: React.FC<AchievementsScreenProps> = ({
   const overallPercent = Math.round((unlockedCount / Math.max(1, totalCount)) * 100);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Achievements"
         subtitle="Milestones earned across Water Sort & Ball Sort"

@@ -49,7 +49,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Player Profile"
         subtitle="Offline-first local profile · No registration required"

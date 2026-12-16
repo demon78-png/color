@@ -137,7 +137,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       {/* Top Game Shell Bar */}
       <header className="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3 sm:gap-4">
         <AppLogo size="md" showTagline />

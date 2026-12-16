@@ -54,7 +54,7 @@ export class ErrorBoundary extends React.Component<
     }
 
     return (
-      <div className="app-backdrop min-h-screen w-full text-slate-100 flex items-center justify-center p-4">
+      <div className="app-backdrop min-h-[100dvh] w-full text-slate-100 flex items-center justify-center p-4 safe-area-shell">
         <GlassPanel className="max-w-md w-full p-6 sm:p-8 text-center space-y-5">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300">
             <AlertTriangle className="w-7 h-7" />

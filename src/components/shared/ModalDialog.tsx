@@ -36,7 +36,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     if (!open) return;
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
-    registerOpenModal(modalInstanceId);
+    registerOpenModal(modalInstanceId, () => onCloseRef.current());
 
     const focusIntoDialog = () => {
       const dialogEl = panelRef.current;

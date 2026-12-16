@@ -5,6 +5,8 @@ import {
   Coins,
   Flame,
   Info,
+  Maximize2,
+  Minimize2,
   Pause,
   RotateCcw,
   Sparkles,
@@ -100,6 +102,8 @@ interface DailyChallengeScreenProps {
   onOpenSettings: () => void;
   onBack: () => void;
   onToggleMasterMute?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
 }
 
@@ -114,6 +118,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   onOpenSettings,
   onBack,
   onToggleMasterMute,
+  isFullscreen = false,
+  onToggleFullscreen,
   onPauseStateChange,
 }) => {
   const [activeDateKey, setActiveDateKey] = useState<string>(() => getLocalDateKey());
@@ -978,8 +984,20 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       }
     };
 
+    const onRequestPause = () => {
+      const hasBlockingModal =
+        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || hasOpenModal();
+      if (!paused && !hasBlockingModal) {
+        setPaused(true);
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('csg:request-pause', onRequestPause);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('csg:request-pause', onRequestPause);
+    };
   }, [
     handleBottleTap,
     handleTubeTap,
@@ -1005,7 +1023,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
+    <div className="flex-1 flex flex-col justify-between">
       <header className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-1.5 flex items-center justify-between gap-1.5 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
@@ -1015,7 +1033,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               setPaused(true);
             }}
             aria-label="Open pause menu"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
           >
             <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
@@ -1035,6 +1053,26 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundService.play('tap');
+                onToggleFullscreen();
+              }}
+              aria-label={isFullscreen ? 'Exit fullscreen (F)' : 'Enter fullscreen (F)'}
+              aria-pressed={isFullscreen}
+              data-testid="daily-fullscreen-toggle"
+              className="hidden sm:inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              ) : (
+                <Maximize2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              )}
+            </button>
+          )}
           {onToggleMasterMute && (
             <button
               type="button"
@@ -1079,9 +1117,9 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-2.5 sm:gap-3.5 py-1.5 sm:py-2 animate-screen-enter">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-2 sm:gap-3.5 py-1 sm:py-2 animate-screen-enter">
         {/* Streak + 7-Day Calendar Ribbon */}
-        <GlassPanel subtle className="w-full max-w-3xl px-3 sm:px-5 py-2 sm:py-2.5 space-y-2">
+        <GlassPanel subtle className="w-full max-w-3xl px-3 sm:px-5 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
             <div className="flex items-center gap-1.5 text-slate-200">
               <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
@@ -1187,7 +1225,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </GlassPanel>
         )}
 
-        <GlassPanel className="w-full px-3 sm:px-8 py-3.5 sm:py-7">
+        <GlassPanel className="w-full px-3 sm:px-8 py-2.5 sm:py-7">
           {isWater ? (
             <WaterSortBoardPreview
               containers={waterState.bottles}
@@ -1234,7 +1272,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             </span>
           </div>
           <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
-            Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause
+            Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
           </p>
 
           {currentCompleted && !victoryOpen && (

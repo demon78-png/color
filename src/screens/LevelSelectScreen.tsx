@@ -127,7 +127,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   const playableRangeLabel = playableCount === 1 ? '1' : `1–${playableCount}`;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Level Selection"
         subtitle={`${totalLevels} Seeded Levels per Mode`}

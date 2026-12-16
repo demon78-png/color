@@ -27,7 +27,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   const ballSummary = getModeSummaryStats(profile.progression.ball);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex-1 flex flex-col">
       <TopNavHeader
         title="Select Game Mode"
         subtitle="Two distinct puzzle modes with independent progression"

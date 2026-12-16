@@ -74,6 +74,8 @@ interface WaterSortScreenProps {
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
   onToggleMasterMute?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
 }
 
@@ -88,6 +90,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   onOpenSettings,
   onReturnMainMenu,
   onToggleMasterMute,
+  isFullscreen = false,
+  onToggleFullscreen,
   onPauseStateChange,
 }) => {
   const requestedLevel = profile.progression.water.currentLevel;
@@ -771,8 +775,19 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         handleActionSelectRef.current('restart');
       }
     };
+    const onRequestPause = () => {
+      const hasBlockingModal =
+        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || hasOpenModal();
+      if (!paused && !hasBlockingModal) {
+        setPaused(true);
+      }
+    };
     window.addEventListener('keydown', onScreenKeyDown);
-    return () => window.removeEventListener('keydown', onScreenKeyDown);
+    window.addEventListener('csg:request-pause', onRequestPause);
+    return () => {
+      window.removeEventListener('keydown', onScreenKeyDown);
+      window.removeEventListener('csg:request-pause', onRequestPause);
+    };
   }, [handleBottleTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
 
   const bestMovesDisplay =
@@ -805,7 +820,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   );
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
+    <div className="flex-1 flex flex-col justify-between">
       <GameHudBar
         mode="water"
         levelNumber={levelDef.levelNumber}
@@ -813,7 +828,9 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         moves={gameState.moves}
         coins={profile.coinBalance}
         masterMuted={profile.settings.masterMuted}
+        isFullscreen={isFullscreen}
         onToggleMute={onToggleMasterMute}
+        onToggleFullscreen={onToggleFullscreen}
         onOpenPause={() => setPaused(true)}
       />
 
@@ -909,7 +926,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 )}
               </div>
               <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
-                Keys: 1–0 Select · ←/→ Navigate · Enter/Space Pour · Z Undo · H Hint · R Restart · M Mute · P Pause
+                Keys: 1–0 Select · ←/→ Navigate · Enter/Space Pour · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
               {gameState.isCompleted && !victoryOpen && (
                 <div className="pt-3 flex justify-center">
