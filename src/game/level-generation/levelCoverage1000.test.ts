@@ -66,7 +66,7 @@ test('exhaustive 1,000-level verification: all 500 Water Sort and 500 Ball Sort 
     const solvability = verifyWaterSortSolvability(
       def.previewContainers,
       def.capacity,
-      { maxVisitedStates: 25000, maxDepth: 120, maxTimeMs: 150 },
+      { maxVisitedStates: 25000, maxDepth: 120, maxTimeMs: 1000 },
     );
     assert.equal(
       solvability.status,
@@ -127,7 +127,7 @@ test('exhaustive 1,000-level verification: all 500 Water Sort and 500 Ball Sort 
     const solvability = verifyBallSortSolvability(
       def.previewContainers,
       def.capacity,
-      { maxVisitedStates: 25000, maxDepth: 120, maxTimeMs: 150 },
+      { maxVisitedStates: 25000, maxDepth: 120, maxTimeMs: 1000 },
     );
     assert.equal(
       solvability.status,

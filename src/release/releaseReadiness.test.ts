@@ -15,12 +15,24 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
-test('release metadata matches between appInfo, package.json, and index.html', () => {
+test('release metadata matches between appInfo, package.json, package-lock.json, and index.html', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'),
-  ) as { version?: string };
+  ) as { name?: string; version?: string };
+  const lock = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'),
+  ) as {
+    name?: string;
+    version?: string;
+    packages?: Record<string, { name?: string; version?: string }>;
+  };
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.equal(pkg.name, 'color-sorting-game');
   assert.equal(pkg.version, APP_VERSION);
+  assert.equal(lock.name, pkg.name);
+  assert.equal(lock.version, APP_VERSION);
+  assert.equal(lock.packages?.['']?.name, pkg.name);
+  assert.equal(lock.packages?.['']?.version, APP_VERSION);
 
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.match(html, new RegExp(`<title>${APP_NAME}</title>`));
