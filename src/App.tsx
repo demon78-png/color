@@ -4,14 +4,19 @@ import { soundService } from './audio/soundService';
 import { OfflineIndicator } from './components/shared/OfflineIndicator';
 import {
   dismissTopmostModal,
+  getOpenModalCount,
   hasOpenModal,
   subscribeModalStack,
 } from './components/shared/modalFocus';
 import { shouldIgnoreKeyboardShortcut } from './game/shared/gameplayPolish';
 import { useGameSave } from './hooks/useGameSave';
 import {
+  consumePopStateTransition,
+  isBackGuardHistoryState,
+  resolveBackGuardSync,
   resolvePlatformBackAction,
   shouldArmBackGuard,
+  type BackGuardPhase,
 } from './navigation/backNavigation';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { MainMenuScreen } from './screens/MainMenuScreen';
@@ -126,7 +131,8 @@ export default function App() {
     profile.activeMode,
   );
   const [isPaused, setIsPaused] = useState(false);
-  const [modalOpen, setModalOpen] = useState(() => hasOpenModal());
+  const [openModalCount, setOpenModalCount] = useState(() => getOpenModalCount());
+  const [popHandledRevision, setPopHandledRevision] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(() => isCurrentlyFullscreen());
   const fullscreenSupported = isFullscreenSupported();
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
@@ -136,7 +142,7 @@ export default function App() {
     message: string;
   } | null>(null);
   const didMountFocusRef = useRef(false);
-  const historyGuardArmedRef = useRef(false);
+  const backGuardPhaseRef = useRef<BackGuardPhase>('idle');
   const screenRef = useRef<AppScreen>(screen);
   const returnScreenRef = useRef<AppScreen>(returnScreen);
   const isPausedRef = useRef<boolean>(isPaused);
@@ -212,7 +218,7 @@ export default function App() {
 
   useEffect(() => {
     return subscribeModalStack(() => {
-      setModalOpen(hasOpenModal());
+      setOpenModalCount(getOpenModalCount());
     });
   }, []);
 
@@ -230,22 +236,55 @@ export default function App() {
     const shouldArm = shouldArmBackGuard({
       screen,
       isPaused,
-      hasOpenModal: modalOpen,
+      hasOpenModal: openModalCount > 0,
     });
-    if (shouldArm && !historyGuardArmedRef.current) {
+    const command = resolveBackGuardSync({
+      phase: backGuardPhaseRef.current,
+      shouldArm,
+      currentStateIsGuard: isBackGuardHistoryState(window.history.state),
+    });
+
+    if (command.type === 'adopt_armed') {
+      backGuardPhaseRef.current = 'armed';
+      return;
+    }
+
+    if (command.type === 'mark_idle') {
+      backGuardPhaseRef.current = 'idle';
+      return;
+    }
+
+    if (command.type === 'push_guard') {
       try {
         window.history.pushState({ csgBackGuard: true }, '', window.location.href);
-        historyGuardArmedRef.current = true;
+        backGuardPhaseRef.current = 'armed';
       } catch {
         // Ignore restricted history contexts
       }
+      return;
     }
-  }, [isPaused, modalOpen, screen]);
+
+    if (command.type === 'disarm_via_history_back') {
+      try {
+        backGuardPhaseRef.current = 'disarming';
+        window.history.back();
+      } catch {
+        backGuardPhaseRef.current = 'idle';
+      }
+    }
+  }, [isPaused, openModalCount, popHandledRevision, screen]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
-      historyGuardArmedRef.current = false;
+      const transition = consumePopStateTransition(backGuardPhaseRef.current);
+      backGuardPhaseRef.current = transition.nextPhase;
+      setPopHandledRevision((rev) => rev + 1);
+
+      if (transition.kind === 'suppressed_disarm') {
+        return;
+      }
+
       const resolution = resolvePlatformBackAction({
         screen: screenRef.current,
         returnScreen: returnScreenRef.current,
@@ -421,6 +460,7 @@ export default function App() {
   }, [flushPendingSave, pwaUpdateBusy]);
 
   const handleBackFromSettings = useCallback(() => {
+    setIsPaused(false);
     if (
       returnScreen === 'water_sort' ||
       returnScreen === 'ball_sort' ||
@@ -431,6 +471,11 @@ export default function App() {
       setScreen('main_menu');
     }
   }, [returnScreen]);
+
+  const returnToMainMenu = useCallback(() => {
+    setIsPaused(false);
+    setScreen('main_menu');
+  }, []);
 
   return (
     <div className="app-backdrop min-h-[100dvh] w-full text-slate-100 flex flex-col safe-area-shell">
@@ -543,7 +588,7 @@ export default function App() {
         {screen === 'mode_select' && (
           <ModeSelectScreen
             profile={profile}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
             onStartMode={handleStartMode}
             onOpenLevelSelect={handleOpenLevelSelect}
           />
@@ -559,7 +604,7 @@ export default function App() {
             onAdvanceToLevel={(lvl) => chooseLevel('water', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('water')}
             onOpenSettings={() => navigateTo('settings')}
-            onReturnMainMenu={() => setScreen('main_menu')}
+            onReturnMainMenu={returnToMainMenu}
             onToggleMasterMute={toggleMasterMute}
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
@@ -577,7 +622,7 @@ export default function App() {
             onAdvanceToLevel={(lvl) => chooseLevel('ball', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('ball')}
             onOpenSettings={() => navigateTo('settings')}
-            onReturnMainMenu={() => setScreen('main_menu')}
+            onReturnMainMenu={returnToMainMenu}
             onToggleMasterMute={toggleMasterMute}
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
@@ -589,7 +634,7 @@ export default function App() {
           <LevelSelectScreen
             profile={profile}
             initialMode={levelSelectInitialMode}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
             onSelectLevel={handleSelectLevel}
           />
         )}
@@ -602,7 +647,7 @@ export default function App() {
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
             onOpenSettings={() => navigateTo('settings')}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
             onToggleMasterMute={toggleMasterMute}
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
@@ -616,21 +661,21 @@ export default function App() {
             onClaimDailyReward={claimDailyReward}
             onClaimStarChest={claimStarChest}
             onBuyBooster={buyBooster}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
           />
         )}
 
         {screen === 'achievements' && (
           <AchievementsScreen
             profile={profile}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
           />
         )}
 
         {screen === 'profile' && (
           <ProfileScreen
             profile={profile}
-            onBack={() => setScreen('main_menu')}
+            onBack={returnToMainMenu}
             onUpdateDisplayName={updateDisplayName}
           />
         )}

@@ -6,6 +6,7 @@ import { APP_NAME, APP_VERSION } from '../config/appInfo';
 import {
   clearOpenModalStackForTests,
   dismissTopmostModal,
+  getOpenModalCount,
   hasOpenModal,
   registerOpenModal,
   subscribeModalStack,
@@ -64,21 +65,26 @@ test('modalFocus stack dismisses topmost open modal and notifies subscribers', (
   });
 
   assert.equal(hasOpenModal(), false);
+  assert.equal(getOpenModalCount(), 0);
   assert.equal(dismissTopmostModal(), false);
 
   registerOpenModal('modal-a', () => dismissed.push('a'));
+  assert.equal(getOpenModalCount(), 1);
   registerOpenModal('modal-b', () => dismissed.push('b'));
   assert.equal(hasOpenModal(), true);
+  assert.equal(getOpenModalCount(), 2);
   assert.equal(notifications, 2);
 
   assert.equal(dismissTopmostModal(), true);
   assert.deepEqual(dismissed, ['b']);
 
   unregisterOpenModal('modal-b');
+  assert.equal(getOpenModalCount(), 1);
   assert.equal(dismissTopmostModal(), true);
   assert.deepEqual(dismissed, ['b', 'a']);
 
   unregisterOpenModal('modal-a');
+  assert.equal(getOpenModalCount(), 0);
   assert.equal(hasOpenModal(), false);
   unsubscribe();
 });

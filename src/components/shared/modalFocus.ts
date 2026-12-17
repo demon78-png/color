@@ -44,6 +44,10 @@ export function hasOpenModal(): boolean {
   return activeModalStack.length > 0;
 }
 
+export function getOpenModalCount(): number {
+  return activeModalStack.length;
+}
+
 export function dismissTopmostModal(): boolean {
   if (activeModalStack.length === 0) {
     return false;

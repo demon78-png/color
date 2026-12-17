@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  consumePopStateTransition,
+  isBackGuardHistoryState,
   isGameplayScreen,
+  resolveBackGuardSync,
   resolvePlatformBackAction,
   shouldArmBackGuard,
+  type BackGuardPhase,
 } from './backNavigation';
 
 test('dismisses topmost open modal before pausing or leaving current screen', () => {
@@ -127,3 +131,75 @@ test('arms browser history Back guard whenever off Main Menu or displaying modal
     true,
   );
 });
+
+test('M12.1: guard state machine avoids duplicate entries, re-arms nested modals, and disarms stale entries on Main Menu return', () => {
+  assert.equal(isBackGuardHistoryState(null), false);
+  assert.equal(isBackGuardHistoryState({ csgBackGuard: false }), false);
+  assert.equal(isBackGuardHistoryState({ csgBackGuard: true }), true);
+
+  // Entering gameplay pushes once; remaining armed skips duplicate push
+  assert.deepEqual(
+    resolveBackGuardSync({
+      phase: 'idle',
+      shouldArm: true,
+      currentStateIsGuard: false,
+    }),
+    { type: 'push_guard' },
+  );
+  assert.deepEqual(
+    resolveBackGuardSync({
+      phase: 'armed',
+      shouldArm: true,
+      currentStateIsGuard: true,
+    }),
+    { type: 'none' },
+  );
+
+  // Reloading onto a pre-existing guard entry adopts it rather than pushing a duplicate
+  assert.deepEqual(
+    resolveBackGuardSync({
+      phase: 'idle',
+      shouldArm: true,
+      currentStateIsGuard: true,
+    }),
+    { type: 'adopt_armed' },
+  );
+
+  // Nested modal Back #1 pops the guard and transitions phase -> idle; re-sync immediately pushes fresh guard for modal #1
+  const pop1 = consumePopStateTransition('armed');
+  assert.deepEqual(pop1, { kind: 'handle_back', nextPhase: 'idle' });
+  assert.deepEqual(
+    resolveBackGuardSync({
+      phase: pop1.nextPhase,
+      shouldArm: true,
+      currentStateIsGuard: false,
+    }),
+    { type: 'push_guard' },
+  );
+
+  // Returning to idle Main Menu via UI button triggers history.back disarm, and the synthetic popstate is suppressed cleanly
+  let phase: BackGuardPhase = 'armed';
+  const disarmCmd = resolveBackGuardSync({
+    phase,
+    shouldArm: false,
+    currentStateIsGuard: true,
+  });
+  assert.deepEqual(disarmCmd, { type: 'disarm_via_history_back' });
+  phase = 'disarming';
+  assert.deepEqual(
+    resolveBackGuardSync({ phase, shouldArm: false, currentStateIsGuard: true }),
+    { type: 'none' },
+  );
+
+  const syntheticPop = consumePopStateTransition(phase);
+  assert.deepEqual(syntheticPop, { kind: 'suppressed_disarm', nextPhase: 'idle' });
+  assert.deepEqual(
+    resolveBackGuardSync({
+      phase: syntheticPop.nextPhase,
+      shouldArm: false,
+      currentStateIsGuard: false,
+    }),
+    { type: 'none' },
+  );
+});
+

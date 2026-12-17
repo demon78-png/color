@@ -48,3 +48,9 @@ npm run build
 - `src/ads/` — Disabled-by-default rewarded-ad service interface for future milestones
 - `src/components/` — Reusable UI shell, HUD/dock/pause components, and independent Water Sort & Ball Sort SVG renderers
 - `src/screens/` — Main Menu, Mode Selection, Water Sort, Ball Sort, Level Selection, Daily Challenge, Rewards, Achievements, Profile, and Settings
+
+## Documentation
+
+- [Release Notes (v1.0.0)](./RELEASE_NOTES.md)
+- [Installation & Usage Guide](./INSTALLATION.md)
+
