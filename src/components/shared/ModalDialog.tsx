@@ -113,7 +113,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/78 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/78 backdrop-blur-sm overflow-y-auto overscroll-y-contain"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onCloseRef.current();

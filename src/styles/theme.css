@@ -16,14 +16,23 @@
     --border-glass-highlight: rgba(255, 255, 255, 0.24);
   }
 
-  html,
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg-navy);
+    color: #f1f5f9;
+    min-height: 100%;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--bg-navy);
     color: #f1f5f9;
     min-height: 100%;
-    overflow-x: hidden;
-    overscroll-behavior-y: contain;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
   }
@@ -60,6 +69,7 @@
 
 /* Atmospheric deep navy + purple puzzle backdrop */
 .app-backdrop {
+  overflow-x: clip;
   background:
     radial-gradient(960px 560px at 14% -6%, rgba(99, 102, 241, 0.24), transparent 60%),
     radial-gradient(820px 540px at 88% 10%, rgba(168, 85, 247, 0.21), transparent 62%),

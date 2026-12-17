@@ -88,3 +88,18 @@ test('modalFocus stack dismisses topmost open modal and notifies subscribers', (
   assert.equal(hasOpenModal(), false);
   unsubscribe();
 });
+
+test('global styles and viewport preserve native document scrolling and pinch-to-zoom', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /user-scalable\s*=\s*(?:no|0)/i);
+  assert.doesNotMatch(html, /maximum-scale\s*=\s*1(?:\.0+)?(?:\D|$)/i);
+
+  const themeCss = fs.readFileSync(path.join(ROOT, 'src/styles/theme.css'), 'utf8');
+  assert.doesNotMatch(themeCss, /html\s*,\s*body\s*\{[^}]*overflow-x\s*:\s*hidden/s);
+  assert.doesNotMatch(themeCss, /\bbody\s*\{[^}]*overflow-x\s*:\s*hidden/s);
+  assert.doesNotMatch(themeCss, /\bbody\s*\{[^}]*overscroll-behavior-y\s*:\s*contain/s);
+  assert.doesNotMatch(themeCss, /touch-action\s*:\s*none/i);
+  assert.match(themeCss, /\bhtml\s*\{[^}]*overflow-x\s*:\s*clip/s);
+  assert.match(themeCss, /\bbody\s*\{[^}]*overflow-x\s*:\s*clip/s);
+});
+
