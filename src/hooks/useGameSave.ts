@@ -46,14 +46,19 @@ import {
   recordActivePlayTime,
   selectModeLevel,
   setActiveGameMode,
-  updatePlayerDisplayName,
+  tryUpdatePlayerDisplayName,
   updatePlayerSettings,
+  updateProfileCustomization,
   type LevelCompletionOutcome,
   type WaterSortCompletionOutcome,
 } from '../systems/profileManager';
 import type { BoosterId } from '../types/economy';
 import type { GameMode } from '../types/game';
-import type { PlayerProfile, PlayerSettings } from '../types/profile';
+import type {
+  PlayerProfile,
+  PlayerSettings,
+  ProfileCustomizationState,
+} from '../types/profile';
 import type { ImportSaveSummary, SaveHealthStatus } from '../types/save';
 import { generateLocalPlayerId } from '../utils/id';
 
@@ -81,7 +86,15 @@ export interface GameSaveState {
   conflictInfo: SaveConflictInfo | null;
   statusMessage: string | null;
   updateSettings: (patch: Partial<PlayerSettings>) => void;
-  updateDisplayName: (name: string) => void;
+  updateDisplayName: (name: string) => {
+    ok: boolean;
+    normalized: string;
+    error?: string;
+  };
+  updateCustomization: (patch: Partial<ProfileCustomizationState>) => {
+    ok: boolean;
+    error?: string;
+  };
   chooseMode: (mode: GameMode) => void;
   chooseLevel: (mode: GameMode, levelNumber: number) => void;
   completeWaterLevel: (
@@ -376,7 +389,29 @@ export function useGameSave(): GameSaveState {
 
   const updateDisplayName = useCallback(
     (name: string) => {
-      persistProfile(updatePlayerDisplayName(profileRef.current, name));
+      const result = tryUpdatePlayerDisplayName(profileRef.current, name);
+      if (result.ok) {
+        persistProfile(result.profile);
+      }
+      return {
+        ok: result.ok,
+        normalized: result.normalized,
+        error: result.error,
+      };
+    },
+    [persistProfile],
+  );
+
+  const updateCustomization = useCallback(
+    (patch: Partial<ProfileCustomizationState>) => {
+      const result = updateProfileCustomization(profileRef.current, patch);
+      if (result.ok) {
+        persistProfile(result.profile);
+      }
+      return {
+        ok: result.ok,
+        error: result.error,
+      };
     },
     [persistProfile],
   );
@@ -638,6 +673,7 @@ export function useGameSave(): GameSaveState {
     statusMessage,
     updateSettings,
     updateDisplayName,
+    updateCustomization,
     chooseMode,
     chooseLevel,
     completeWaterLevel,

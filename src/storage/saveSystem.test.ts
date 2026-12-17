@@ -708,6 +708,28 @@ test('M7: verifyPersistedPrimarySave fails when storage alters any profile secti
         };
       },
     },
+    {
+      name: 'xp progression state',
+      mutate: (p) => {
+        p.xpProgression = {
+          totalXp: 0,
+          awardedEventIds: [],
+        };
+      },
+    },
+    {
+      name: 'profile customization state',
+      mutate: (p) => {
+        p.customization = {
+          avatarId: 'cobalt_sphere',
+          frameId: 'classic_glass',
+          backgroundId: 'deep_cosmos',
+          themeId: 'indigo_prism',
+          titleId: null,
+          equippedBadgeIds: [],
+        };
+      },
+    },
   ];
 
   for (const { name, mutate } of mutations) {
@@ -815,6 +837,55 @@ test('M10: preserves M7 and M9 saves and backfills unpaid unlocked achievements 
   assert.equal(secondLoad.ok, true);
   assert.equal(secondLoad.profile.coinBalance, 470);
 });
+
+test('M14: migrates M13 saves without XP or customization cleanly, backfills historical XP once, and preserves all progress', () => {
+  const m13Profile = createDefaultPlayerProfile('2026-12-01T00:00:00.000Z');
+  m13Profile.displayName = 'Legacy M13 Sorter';
+  m13Profile.coinBalance = 510;
+  m13Profile.progression.water.records[1] = {
+    levelNumber: 1,
+    unlocked: true,
+    completed: true,
+    stars: 3,
+    bestMoves: 10,
+    completedAtIso: '2026-12-10T01:00:00.000Z',
+  };
+  m13Profile.progression.water.highestUnlockedLevel = 2;
+  m13Profile.progression.water.currentLevel = 2;
+  m13Profile.achievements.first_pour = {
+    ...m13Profile.achievements.first_pour,
+    progress: 1,
+    unlocked: true,
+    unlockedAtIso: '2026-12-10T01:00:00.000Z',
+  };
+  delete m13Profile.xpProgression;
+  delete m13Profile.customization;
+
+  const m13Envelope = {
+    schemaVersion: 1,
+    savedAtIso: '2026-12-16T00:00:00.000Z',
+    appMilestone: 'M10',
+    saveRevision: 7,
+    profile: m13Profile,
+  };
+
+  const storage = createMemoryStorage({
+    [SAVE_STORAGE_KEY]: JSON.stringify(m13Envelope),
+  });
+
+  const firstLoad = loadSavedProfile(storage);
+  assert.equal(firstLoad.ok, true);
+  assert.equal(firstLoad.profile.displayName, 'Legacy M13 Sorter');
+  // 80 XP (Level 1 3★) + 60 XP (first_pour) = 140 XP
+  assert.equal(firstLoad.profile.xpProgression?.totalXp, 140);
+  assert.equal(firstLoad.profile.customization?.avatarId, 'prism_drop');
+
+  // Reloading must be strictly idempotent
+  const secondLoad = loadSavedProfile(storage);
+  assert.equal(secondLoad.ok, true);
+  assert.equal(secondLoad.profile.xpProgression?.totalXp, 140);
+});
+
 
 
 

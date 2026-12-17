@@ -104,6 +104,7 @@ export default function App() {
     statusMessage,
     updateSettings,
     updateDisplayName,
+    updateCustomization,
     chooseMode,
     chooseLevel,
     completeWaterLevel,
@@ -677,6 +678,7 @@ export default function App() {
             profile={profile}
             onBack={returnToMainMenu}
             onUpdateDisplayName={updateDisplayName}
+            onUpdateCustomization={updateCustomization}
           />
         )}
 

@@ -21,9 +21,24 @@ import {
   isLevelPlayable,
   recordLevelCompletion,
 } from '../progression/levelCatalog';
+import {
+  createInitialXpProgressionState,
+  getPlayerLevelProgress,
+  syncProfileXpProgression,
+} from '../profile/playerProgressionService';
+import {
+  applyCustomizationUpdate,
+  createInitialCustomizationState,
+  resolveCustomizationWithUnlocks,
+  validateDisplayName,
+} from '../profile/profileCustomization';
 import type { GameMode } from '../types/game';
 import type { LevelStarRating } from '../types/level';
-import type { PlayerProfile, PlayerSettings } from '../types/profile';
+import type {
+  PlayerProfile,
+  PlayerSettings,
+  ProfileCustomizationState,
+} from '../types/profile';
 import { generateLocalPlayerId } from '../utils/id';
 
 export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
@@ -149,6 +164,8 @@ export function createDefaultPlayerProfile(nowIso: string = new Date().toISOStri
     dailyRewards: createInitialDailyRewardsState(),
     starChests: createInitialStarChestsState(),
     dailyChallenge: createInitialDailyChallengeState(),
+    xpProgression: createInitialXpProgressionState(),
+    customization: createInitialCustomizationState(),
   };
 }
 
@@ -167,17 +184,50 @@ export function updatePlayerSettings(
   };
 }
 
+export function tryUpdatePlayerDisplayName(
+  profile: PlayerProfile,
+  rawName: string,
+  nowIso: string = new Date().toISOString(),
+): {
+  ok: boolean;
+  profile: PlayerProfile;
+  normalized: string;
+  error?: string;
+} {
+  const validation = validateDisplayName(rawName);
+  if (!validation.valid) {
+    return {
+      ok: false,
+      profile,
+      normalized: validation.normalized,
+      error: validation.error,
+    };
+  }
+  return {
+    ok: true,
+    normalized: validation.normalized,
+    profile: {
+      ...profile,
+      lastActiveIso: nowIso,
+      displayName: validation.normalized,
+    },
+  };
+}
+
 export function updatePlayerDisplayName(
   profile: PlayerProfile,
   rawName: string,
   nowIso: string = new Date().toISOString(),
 ): PlayerProfile {
-  const cleaned = rawName.trim().slice(0, 24);
-  return {
-    ...profile,
-    lastActiveIso: nowIso,
-    displayName: cleaned.length > 0 ? cleaned : profile.displayName,
-  };
+  return tryUpdatePlayerDisplayName(profile, rawName, nowIso).profile;
+}
+
+export function updateProfileCustomization(
+  profile: PlayerProfile,
+  patch: Partial<ProfileCustomizationState>,
+  nowIso: string = new Date().toISOString(),
+) {
+  return applyCustomizationUpdate(profile, patch, nowIso);
 }
 
 export function recordActivePlayTime(
@@ -255,6 +305,10 @@ export interface WaterSortCompletionOutcome {
   firstClearCoinsAwarded: number;
   starBonusCoinsAwarded: number;
   achievementCoinsAwarded: number;
+  xpAwarded: number;
+  previousLevel: number;
+  currentLevel: number;
+  leveledUp: boolean;
   isNewBestMoves: boolean;
   previousBestMoves: number | null;
   newlyUnlockedAchievements?: AchievementDefinition[];
@@ -272,6 +326,9 @@ function completeModeLevel(
 ): LevelCompletionOutcome {
   const safeMoves = Math.max(1, Math.floor(movesUsed));
   const prevRecord = getLevelProgress(profile.progression[mode], levelNumber);
+  const previousLevel = getPlayerLevelProgress(
+    profile.xpProgression?.totalXp ?? 0,
+  ).level;
   const starsEarned = calculateStarsForMoves(safeMoves, parMoves);
   const isFirstClear = !prevRecord.completed;
   const isNewBestMoves =
@@ -424,7 +481,17 @@ function completeModeLevel(
   updatedProfile = achievementPayout.profile;
   const achievementCoinsAwarded = achievementPayout.coinsAwarded;
 
+  const xpSync = syncProfileXpProgression(updatedProfile);
+  updatedProfile = {
+    ...xpSync.profile,
+    customization: resolveCustomizationWithUnlocks(
+      xpSync.profile,
+      xpSync.profile.customization,
+    ),
+  };
+
   const coinsAwarded = firstClearCoinsAwarded + starBonusCoinsAwarded;
+  const currentLevel = xpSync.currentLevel;
 
   return {
     starsEarned,
@@ -432,6 +499,10 @@ function completeModeLevel(
     firstClearCoinsAwarded,
     starBonusCoinsAwarded,
     achievementCoinsAwarded,
+    xpAwarded: xpSync.xpAwarded,
+    previousLevel,
+    currentLevel,
+    leveledUp: currentLevel > previousLevel,
     isNewBestMoves,
     previousBestMoves: prevRecord.bestMoves,
     newlyUnlockedAchievements,

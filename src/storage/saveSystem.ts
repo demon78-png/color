@@ -15,6 +15,14 @@ import {
 } from '../progression/levelCatalog';
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
 import {
+  sanitizeXpProgression,
+  syncProfileXpProgression,
+} from '../profile/playerProgressionService';
+import {
+  resolveCustomizationWithUnlocks,
+  sanitizeRawCustomization,
+} from '../profile/profileCustomization';
+import {
   backfillUnlockedAchievementRewards,
   createDefaultPlayerProfile,
   DEFAULT_PLAYER_SETTINGS,
@@ -109,6 +117,8 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'starChests',
     'achievements',
     'economy',
+    'xpProgression',
+    'customization',
   ];
   return keys.some((key) => key in record && record[key] !== undefined);
 }
@@ -411,8 +421,10 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     dailyRewards,
     dailyChallenge,
   );
+  const xpProgression = sanitizeXpProgression(raw.xpProgression);
+  const customization = sanitizeRawCustomization(raw.customization);
 
-  return {
+  const sanitizedProfile: PlayerProfile = {
     playerId:
       typeof raw.playerId === 'string' && raw.playerId.trim().length > 0
         ? raw.playerId.trim()
@@ -455,7 +467,11 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     dailyRewards,
     starChests,
     dailyChallenge,
+    xpProgression,
+    customization,
   };
+
+  return sanitizedProfile;
 }
 
 /**
@@ -646,7 +662,15 @@ export function verifyPersistedPrimarySave(
       !isPlainRecord(profile.settings) ||
       (expected.profile.dailyChallenge !== undefined &&
         (!isPlainRecord(profile.dailyChallenge) ||
-          !Array.isArray(profile.dailyChallenge.completedDateKeys)))
+          !Array.isArray(profile.dailyChallenge.completedDateKeys))) ||
+      (expected.profile.xpProgression !== undefined &&
+        (!isPlainRecord(profile.xpProgression) ||
+          typeof profile.xpProgression.totalXp !== 'number' ||
+          !Array.isArray(profile.xpProgression.awardedEventIds))) ||
+      (expected.profile.customization !== undefined &&
+        (!isPlainRecord(profile.customization) ||
+          typeof profile.customization.avatarId !== 'string' ||
+          !Array.isArray(profile.customization.equippedBadgeIds)))
     ) {
       return false;
     }
@@ -714,9 +738,18 @@ export function loadSavedProfile(
     const env = primary.envelope;
     const rev = sanitizeRevision(env.saveRevision, 0);
     const backfillRes = backfillUnlockedAchievementRewards(env.profile);
-    const hydratedProfile = backfillRes.profile;
+    const xpSync = syncProfileXpProgression(backfillRes.profile);
+    const hydratedProfile: PlayerProfile = {
+      ...xpSync.profile,
+      customization: resolveCustomizationWithUnlocks(
+        xpSync.profile,
+        xpSync.profile.customization,
+      ),
+    };
     const needsPersist =
-      primary.migratedFromVersion !== undefined || backfillRes.backfilledCount > 0;
+      primary.migratedFromVersion !== undefined ||
+      backfillRes.backfilledCount > 0 ||
+      xpSync.profile !== backfillRes.profile;
 
     if (needsPersist) {
       const saveRes = saveProfileToStorage(hydratedProfile, adapter, {
@@ -762,7 +795,12 @@ export function loadSavedProfile(
 
   // Primary missing or corrupted: attempt single-pass recovery from valid local backup
   if (backup.valid && backup.envelope) {
-    const recoveredProfile = backfillUnlockedAchievementRewards(backup.envelope.profile).profile;
+    const recoveredBackfill = backfillUnlockedAchievementRewards(backup.envelope.profile).profile;
+    const recoveredXp = syncProfileXpProgression(recoveredBackfill).profile;
+    const recoveredProfile: PlayerProfile = {
+      ...recoveredXp,
+      customization: resolveCustomizationWithUnlocks(recoveredXp, recoveredXp.customization),
+    };
     const writeRes = saveProfileToStorage(recoveredProfile, adapter, {
       forceOverwrite: true,
     });

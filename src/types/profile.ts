@@ -35,6 +35,20 @@ export interface AchievementProgress {
   unlockedAtIso: string | null;
 }
 
+export interface PlayerXpProgressionState {
+  totalXp: number;
+  awardedEventIds: string[];
+}
+
+export interface ProfileCustomizationState {
+  avatarId: string;
+  frameId: string;
+  backgroundId: string;
+  themeId: string;
+  titleId: string | null;
+  equippedBadgeIds: string[];
+}
+
 export interface PlayerProfile {
   playerId: string;
   displayName: string;
@@ -54,4 +68,6 @@ export interface PlayerProfile {
   dailyRewards: DailyRewardsState;
   starChests: StarChestsState;
   dailyChallenge?: DailyChallengeState;
+  xpProgression?: PlayerXpProgressionState;
+  customization?: ProfileCustomizationState;
 }

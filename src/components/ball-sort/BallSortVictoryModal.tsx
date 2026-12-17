@@ -18,6 +18,9 @@ interface BallSortVictoryModalProps {
   coinsAwarded: number;
   firstClearCoinsAwarded?: number;
   starBonusCoinsAwarded?: number;
+  xpAwarded?: number;
+  leveledUp?: boolean;
+  currentLevel?: number;
   newlyUnlockedAchievements?: AchievementDefinition[];
   onNextLevel: () => void;
   onReplay: () => void;
@@ -38,6 +41,9 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   coinsAwarded,
   firstClearCoinsAwarded = 0,
   starBonusCoinsAwarded = 0,
+  xpAwarded = 0,
+  leveledUp = false,
+  currentLevel,
   newlyUnlockedAchievements = [],
   onNextLevel,
   onReplay,
@@ -91,17 +97,32 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
             })}
           </div>
 
-          {coinsAwarded > 0 && (
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
-              <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>
-                +{coinsAwarded} Coins
-                {firstClearCoinsAwarded > 0 && starBonusCoinsAwarded > 0
-                  ? ` (${firstClearCoinsAwarded} Clear + ${starBonusCoinsAwarded} Star Bonus)`
-                  : firstClearCoinsAwarded > 0
-                    ? ' (First Clear)'
-                    : ' (Star Bonus)'}
-              </span>
+          {(coinsAwarded > 0 || xpAwarded > 0) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {coinsAwarded > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
+                  <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    +{coinsAwarded} Coins
+                    {firstClearCoinsAwarded > 0 && starBonusCoinsAwarded > 0
+                      ? ` (${firstClearCoinsAwarded} Clear + ${starBonusCoinsAwarded} Star Bonus)`
+                      : firstClearCoinsAwarded > 0
+                        ? ' (First Clear)'
+                        : ' (Star Bonus)'}
+                  </span>
+                </div>
+              )}
+              {xpAwarded > 0 && (
+                <div
+                  data-testid="ball-victory-xp"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-400/15 border border-purple-300/30 text-purple-100 text-xs font-semibold font-mono-num"
+                >
+                  <span>
+                    +{xpAwarded} XP
+                    {leveledUp && currentLevel ? ` · Level Up → Lv. ${currentLevel}!` : ''}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

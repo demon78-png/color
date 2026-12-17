@@ -10,6 +10,11 @@ import { createSeededRng, hashSeedToUint32 } from '../game/level-generation/seed
 import { verifyPuzzleSolvability } from '../game/level-generation/solvabilitySolver';
 import { generateValidatedWaterSortLevel } from '../game/level-generation/waterSortGenerator';
 import { getSeededLevelDefinition } from '../progression/levelCatalog';
+import {
+  getPlayerLevelProgress,
+  syncProfileXpProgression,
+} from '../profile/playerProgressionService';
+import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { payoutUnlockedAchievements } from '../systems/profileManager';
 import type { DailyChallengeState } from '../types/economy';
 import type { GameMode, PuzzleColorId } from '../types/game';
@@ -71,6 +76,10 @@ export interface DailyChallengeCompletionOutcome {
   totalCompleted: number;
   achievementCoinsAwarded: number;
   newlyUnlockedAchievements: AchievementDefinition[];
+  xpAwarded?: number;
+  previousLevel?: number;
+  currentLevel?: number;
+  leveledUp?: boolean;
   error?: string;
 }
 
@@ -494,6 +503,18 @@ export function completeDailyChallengeInProfile(
   const achPayout = payoutUnlockedAchievements(updatedProfile, effectiveNowIso);
   updatedProfile = achPayout.profile;
 
+  const previousLevel = getPlayerLevelProgress(
+    profile.xpProgression?.totalXp ?? 0,
+  ).level;
+  const xpSync = syncProfileXpProgression(updatedProfile);
+  updatedProfile = {
+    ...xpSync.profile,
+    customization: resolveCustomizationWithUnlocks(
+      xpSync.profile,
+      xpSync.profile.customization,
+    ),
+  };
+
   return {
     ok: true,
     profile: updatedProfile,
@@ -505,5 +526,9 @@ export function completeDailyChallengeInProfile(
     totalCompleted: nextTotalCompleted,
     achievementCoinsAwarded: achPayout.coinsAwarded,
     newlyUnlockedAchievements: achPayout.paidAchievements,
+    xpAwarded: xpSync.xpAwarded,
+    previousLevel,
+    currentLevel: xpSync.currentLevel,
+    leveledUp: xpSync.currentLevel > previousLevel,
   };
 }

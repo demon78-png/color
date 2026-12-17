@@ -1431,6 +1431,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               : 'Your daily streak and coin balance have been saved locally.'}
           </p>
 
+          {(victoryOutcome?.xpAwarded ?? 0) > 0 && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-400/15 border border-indigo-300/30 text-indigo-100 text-xs font-semibold font-mono-num">
+              +{victoryOutcome?.xpAwarded} XP
+              {victoryOutcome?.leveledUp && victoryOutcome?.currentLevel
+                ? ` · Level Up → Lv. ${victoryOutcome.currentLevel}!`
+                : ''}
+            </div>
+          )}
+
           {victoryOutcome && victoryOutcome.newlyUnlockedAchievements.length > 0 && (
             <div className="glass-panel-subtle rounded-2xl p-3 border-amber-400/30 bg-amber-500/10 text-left space-y-1">
               {victoryOutcome.newlyUnlockedAchievements.map((ach) => (

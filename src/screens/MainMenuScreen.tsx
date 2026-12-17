@@ -20,6 +20,7 @@ import { GlassPanel } from '../components/shared/GlassPanel';
 import { PuzzleSvgGradientDefs } from '../components/shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from '../components/water-sort/WaterBottleSvg';
 import { getModeSummaryStats } from '../progression/levelCatalog';
+import { getPlayerLevelProgress } from '../profile/playerProgressionService';
 import {
   getDailyChallengeStatus,
   getMsUntilNextLocalMidnight,
@@ -77,6 +78,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
   const dailyStatus = getDailyRewardStatus(profile, activeNowDate);
   const dailyChallengeStatus = getDailyChallengeStatus(profile, activeNowDate);
   const starChests = getStarChestsOverview(profile);
+  const playerLevelInfo = getPlayerLevelProgress(profile.xpProgression?.totalXp ?? 0);
   const rewardsReadyCount =
     (dailyStatus.canClaim ? 1 : 0) + starChests.claimableCount;
   const masterMuted = profile.settings.masterMuted;
@@ -125,7 +127,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
     {
       screen: 'profile',
       label: 'Player Profile',
-      detail: profile.displayName,
+      detail: `${profile.displayName} · Lv. ${playerLevelInfo.level}`,
       icon: <User className="w-5 h-5 text-emerald-300" />,
     },
     {

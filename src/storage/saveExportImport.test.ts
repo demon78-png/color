@@ -67,6 +67,11 @@ test('M7: exports valid JSON backup file and imports cleanly while preserving du
   assert.equal(loaded.ok, true);
   assert.equal(loaded.profile.displayName, 'Offline Master');
   assert.equal(loaded.profile.coinBalance, expectedCoins);
+  assert.equal(loaded.profile.xpProgression?.totalXp, profile.xpProgression?.totalXp);
+  assert.equal(
+    loaded.profile.customization?.avatarId,
+    profile.customization?.avatarId,
+  );
 
   // Duplicate protections stay enforced after import:
   const replayWater = completeWaterSortLevel(loaded.profile, 1, 12, 18);

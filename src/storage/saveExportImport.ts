@@ -1,4 +1,6 @@
 import { getModeSummaryStats } from '../progression/levelCatalog';
+import { syncProfileXpProgression } from '../profile/playerProgressionService';
+import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { getLocalDateKey } from '../rewards/dailyRewardsService';
 import { backfillUnlockedAchievementRewards } from '../systems/profileManager';
 import type { PlayerProfile } from '../types/profile';
@@ -239,7 +241,14 @@ export function importSaveToStorage(
   }
 
   const backfilled = backfillUnlockedAchievementRewards(parsed.envelope.profile);
-  const importedProfile = backfilled.profile;
+  const xpSynced = syncProfileXpProgression(backfilled.profile);
+  const importedProfile: PlayerProfile = {
+    ...xpSynced.profile,
+    customization: resolveCustomizationWithUnlocks(
+      xpSynced.profile,
+      xpSynced.profile.customization,
+    ),
+  };
 
   const saveResult = saveProfileToStorage(importedProfile, adapter, {
     forceOverwrite: true,
