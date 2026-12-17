@@ -94,6 +94,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     message: string;
   } | null>(null);
 
+  const [hapticFeedbackNote, setHapticFeedbackNote] = useState<string | null>(null);
+  const hapticsSupported = soundService.isHapticsSupported();
+
   const toggleRows: Array<{
     key: keyof PlayerSettings;
     label: string;
@@ -105,7 +108,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     {
       key: 'masterMuted',
       label: 'Master Mute',
-      description: 'Silence all sound effects, ambient music, and haptics at once.',
+      description: 'Silence all sound effects and ambient music at once.',
       icon: profile.settings.masterMuted ? (
         <VolumeX className="w-5 h-5 text-rose-300" />
       ) : (
@@ -135,7 +138,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     {
       key: 'hapticsEnabled',
       label: 'Haptic Feedback',
-      description: 'Subtle tactile vibration pulses on supported mobile devices.',
+      description: hapticsSupported
+        ? 'Subtle tactile vibration pulses on supported mobile devices (works even when audio is muted).'
+        : 'Subtle tactile vibration pulses (not supported or blocked in this browser/embed).',
       icon: <Smartphone className="w-5 h-5 text-emerald-300" />,
       testId: 'toggle-hapticsEnabled',
     },
@@ -167,6 +172,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     } else if (key === 'musicEnabled') {
       soundService.configure({ musicEnabled: nextVal });
       soundService.play('tap');
+    } else if (key === 'hapticsEnabled') {
+      soundService.configure({ hapticsEnabled: nextVal });
+      soundService.play('tap');
+      if (nextVal) {
+        const triggered = soundService.pulseHaptic('medium');
+        setHapticFeedbackNote(
+          triggered
+            ? null
+            : 'Vibration is unavailable or blocked in this browser, embed frame, or device settings.',
+        );
+      } else {
+        setHapticFeedbackNote(null);
+      }
     } else {
       soundService.play('tap');
     }
@@ -287,9 +305,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             const enabled = profile.settings[row.key];
             const isOverriddenByMute =
               profile.settings.masterMuted &&
-              (row.key === 'soundEnabled' ||
-                row.key === 'musicEnabled' ||
-                row.key === 'hapticsEnabled');
+              (row.key === 'soundEnabled' || row.key === 'musicEnabled');
 
             return (
               <div
@@ -316,6 +332,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             Test sound
                           </button>
                         )}
+                      {row.key === 'hapticsEnabled' && enabled && (
+                        <button
+                          type="button"
+                          data-testid="test-haptics-btn"
+                          onClick={() => {
+                            const triggered = soundService.pulseHaptic('medium');
+                            setHapticFeedbackNote(
+                              triggered
+                                ? 'Test vibration triggered.'
+                                : 'Vibration is unavailable or blocked in this browser, embed frame, or device settings.',
+                            );
+                          }}
+                          className="inline-flex items-center min-h-[32px] px-2 -my-1 rounded-lg text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer"
+                        >
+                          Test haptic
+                        </button>
+                      )}
                     </div>
                     <p
                       id={`${row.key}-desc`}
@@ -325,6 +358,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     >
                       {row.description}
                     </p>
+                    {row.key === 'hapticsEnabled' && hapticFeedbackNote && (
+                      <p
+                        role="status"
+                        aria-live="polite"
+                        data-testid="haptics-feedback-note"
+                        className="text-xs text-emerald-200/90 mt-1"
+                      >
+                        {hapticFeedbackNote}
+                      </p>
+                    )}
                   </div>
                 </div>
 

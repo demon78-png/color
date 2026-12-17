@@ -496,13 +496,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           ? `Daily Challenge complete in ${movesUsed} moves! +${outcome.coinsAwarded} coins earned.`
           : `Daily Challenge solved in ${movesUsed} moves (daily reward already claimed).`,
       );
+      soundService.pulseHaptic('success');
       if (victoryTimerRef.current !== null) {
         window.clearTimeout(victoryTimerRef.current);
       }
       victoryTimerRef.current = window.setTimeout(
         () => {
           soundService.play('victory');
-          soundService.pulseHaptic('success');
           setVictoryOpen(true);
         },
         reducedMotion ? 20 : 260,

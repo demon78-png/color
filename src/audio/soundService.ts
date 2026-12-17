@@ -77,7 +77,8 @@ export interface AudioContextLike {
 
 export interface SoundServiceDependencies {
   createAudioContext?: () => AudioContextLike | null;
-  vibrate?: (pattern: number | number[]) => void;
+  vibrate?: (pattern: number | number[]) => boolean | void;
+  isVibrationSupported?: () => boolean;
   setTimer?: (fn: () => void, ms: number) => number;
   clearTimer?: (id: number) => void;
 }
@@ -86,6 +87,8 @@ export interface SoundService {
   getSettings(): AudioSettingsSnapshot;
   isSfxAllowed(): boolean;
   isMusicAllowed(): boolean;
+  isHapticsAllowed(): boolean;
+  isHapticsSupported(): boolean;
   isMusicPlaying(): boolean;
   configure(
     settings: Partial<AudioSettingsSnapshot>,
@@ -124,14 +127,15 @@ function getDefaultAudioContext(): AudioContextLike | null {
   }
 }
 
-function defaultVibrate(pattern: number | number[]): void {
+function defaultVibrate(pattern: number | number[]): boolean {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
-      navigator.vibrate(pattern);
+      return navigator.vibrate(pattern) !== false;
     } catch {
-      // Ignore blocked vibration calls
+      return false;
     }
   }
+  return false;
 }
 
 export function createSoundService(
@@ -139,6 +143,11 @@ export function createSoundService(
 ): SoundService {
   const createCtx = deps.createAudioContext ?? getDefaultAudioContext;
   const vibrateFn = deps.vibrate ?? defaultVibrate;
+  const isVibrationSupportedFn =
+    deps.isVibrationSupported ??
+    (() =>
+      deps.vibrate !== undefined ||
+      (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'));
   const setTimerFn =
     deps.setTimer ??
     ((fn: () => void, ms: number) =>
@@ -550,31 +559,46 @@ export function createSoundService(
     return true;
   }
 
+  function isHapticsAllowed(): boolean {
+    return settings.hapticsEnabled;
+  }
+
+  function isHapticsSupported(): boolean {
+    return isVibrationSupportedFn();
+  }
+
   function pulseHaptic(kind: 'light' | 'medium' | 'error' | 'success'): boolean {
-    if (settings.masterMuted || !settings.hapticsEnabled) {
+    if (!settings.hapticsEnabled || !isVibrationSupportedFn()) {
       return false;
     }
+    let pattern: number | number[];
     switch (kind) {
       case 'light':
-        vibrateFn(8);
+        pattern = 22;
         break;
       case 'medium':
-        vibrateFn(16);
+        pattern = 35;
         break;
       case 'error':
-        vibrateFn([14, 28, 14]);
+        pattern = [30, 40, 30];
         break;
       case 'success':
-        vibrateFn([12, 24, 18]);
+        pattern = [25, 35, 45];
         break;
     }
-    return true;
+    try {
+      return vibrateFn(pattern) !== false;
+    } catch {
+      return false;
+    }
   }
 
   return {
     getSettings: () => ({ ...settings }),
     isSfxAllowed,
     isMusicAllowed,
+    isHapticsAllowed,
+    isHapticsSupported,
     isMusicPlaying: () => musicTimerId !== null,
     configure,
     unlockFromGesture,

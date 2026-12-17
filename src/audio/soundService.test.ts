@@ -64,7 +64,10 @@ test('plays sound cues when enabled and respects soundEnabled + masterMuted over
   const haptics: Array<number | number[]> = [];
   const service = createSoundService({
     createAudioContext: () => fake.context,
-    vibrate: (pattern) => haptics.push(pattern),
+    vibrate: (pattern) => {
+      haptics.push(pattern);
+      return true;
+    },
     setTimer: () => 42,
     clearTimer: () => {},
   });
@@ -79,15 +82,17 @@ test('plays sound cues when enabled and respects soundEnabled + masterMuted over
   assert.equal(service.play('pour'), true);
   assert.equal(fake.getResumeCalls(), 1);
   assert.ok(fake.getStartedOscillators() >= 2);
+  assert.equal(service.isHapticsAllowed(), true);
+  assert.equal(service.isHapticsSupported(), true);
   assert.equal(service.pulseHaptic('light'), true);
-  assert.deepEqual(haptics, [8]);
+  assert.deepEqual(haptics, [22]);
 
   const countBeforeMute = fake.getStartedOscillators();
   service.configure({ soundEnabled: false });
   assert.equal(service.play('ball_move'), false);
   assert.equal(fake.getStartedOscillators(), countBeforeMute);
 
-  // Master mute overrides everything including SFX, music, and haptics
+  // Master mute silences audio (SFX and music), while haptics remain independent so muted mobile play still vibrates
   service.configure({
     masterMuted: true,
     soundEnabled: true,
@@ -96,10 +101,17 @@ test('plays sound cues when enabled and respects soundEnabled + masterMuted over
   });
   assert.equal(service.isSfxAllowed(), false);
   assert.equal(service.isMusicAllowed(), false);
+  assert.equal(service.isHapticsAllowed(), true);
   assert.equal(service.play('victory'), false);
-  assert.equal(service.pulseHaptic('success'), false);
+  assert.equal(service.pulseHaptic('success'), true);
   assert.equal(fake.getStartedOscillators(), countBeforeMute);
-  assert.deepEqual(haptics, [8]);
+  assert.deepEqual(haptics, [22, [25, 35, 45]]);
+
+  // Disabling hapticsEnabled stops vibration calls cleanly
+  service.configure({ hapticsEnabled: false });
+  assert.equal(service.isHapticsAllowed(), false);
+  assert.equal(service.pulseHaptic('medium'), false);
+  assert.deepEqual(haptics, [22, [25, 35, 45]]);
 });
 
 test('manages ambient music lifecycle safely across unlock, pause, visibility, and mute', () => {
@@ -172,15 +184,44 @@ test('suspends running AudioContext on page hide or window blur and resumes clea
   assert.equal(fake.getSuspendCalls(), 2);
 });
 
-test('handles unavailable Web Audio API gracefully without throwing', () => {
+test('handles unavailable Web Audio API and unsupported/blocked Vibration API gracefully', () => {
   const service = createSoundService({
     createAudioContext: () => null,
+    isVibrationSupported: () => false,
     setTimer: () => 1,
     clearTimer: () => {},
   });
 
-  service.configure({ masterMuted: false, soundEnabled: true, musicEnabled: true });
+  service.configure({
+    masterMuted: false,
+    soundEnabled: true,
+    musicEnabled: true,
+    hapticsEnabled: true,
+  });
   assert.equal(service.unlockFromGesture(), false);
   assert.equal(service.play('tap'), false);
   assert.equal(service.isMusicPlaying(), false);
+  assert.equal(service.isHapticsSupported(), false);
+  assert.equal(service.pulseHaptic('light'), false);
+
+  // Returns false when navigator.vibrate rejects (e.g. cross-origin iframe / no gesture) or throws
+  const blockedPatterns: Array<number | number[]> = [];
+  const blockedService = createSoundService({
+    vibrate: (pattern) => {
+      blockedPatterns.push(pattern);
+      return false;
+    },
+  });
+  blockedService.configure({ hapticsEnabled: true });
+  assert.equal(blockedService.pulseHaptic('medium'), false);
+  assert.equal(blockedService.pulseHaptic('error'), false);
+  assert.deepEqual(blockedPatterns, [35, [30, 40, 30]]);
+
+  const throwingService = createSoundService({
+    vibrate: () => {
+      throw new Error('Blocked by browser policy');
+    },
+  });
+  throwingService.configure({ hapticsEnabled: true });
+  assert.equal(throwingService.pulseHaptic('light'), false);
 });

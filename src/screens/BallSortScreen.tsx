@@ -431,13 +431,14 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
             `Level ${levelDef.levelNumber} solved in ${result.state.moves} moves!`,
           );
 
+          soundService.pulseHaptic('success');
+
           if (victoryTimerRef.current !== null) {
             window.clearTimeout(victoryTimerRef.current);
           }
           victoryTimerRef.current = window.setTimeout(
             () => {
               soundService.play('victory');
-              soundService.pulseHaptic('success');
               setVictoryOpen(true);
             },
             reducedMotion ? 20 : 260,
