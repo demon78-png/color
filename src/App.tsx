@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { soundService } from './audio/soundService';
+import { WelcomeOnboardingModal } from './components/onboarding/WelcomeOnboardingModal';
 import { OfflineIndicator } from './components/shared/OfflineIndicator';
 import {
   dismissTopmostModal,
@@ -18,6 +19,7 @@ import {
   shouldArmBackGuard,
   type BackGuardPhase,
 } from './navigation/backNavigation';
+import { shouldShowWelcomeOnboarding } from './onboarding/onboardingConfig';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { MainMenuScreen } from './screens/MainMenuScreen';
 import { clearActiveRun } from './storage/activeRunStorage';
@@ -87,8 +89,9 @@ const ScreenLoadingFallback: React.FC = () => (
     role="status"
     aria-live="polite"
   >
-    <div className="glass-panel-subtle px-5 py-3 rounded-2xl text-sm text-slate-300">
-      Loading puzzle view…
+    <div className="glass-panel-subtle px-5 py-3.5 rounded-2xl text-sm text-slate-200 inline-flex items-center gap-2.5">
+      <RefreshCw className="w-4 h-4 text-indigo-300 animate-spin" aria-hidden="true" />
+      <span>Loading view…</span>
     </div>
   </div>
 );
@@ -105,6 +108,9 @@ export default function App() {
     updateSettings,
     updateDisplayName,
     updateCustomization,
+    dismissWelcomeOnboarding,
+    completeModeTutorial,
+    resetOnboarding,
     chooseMode,
     chooseLevel,
     completeWaterLevel,
@@ -132,6 +138,11 @@ export default function App() {
     profile.activeMode,
   );
   const [isPaused, setIsPaused] = useState(false);
+  const [replayWelcomeOpen, setReplayWelcomeOpen] = useState(false);
+  const [tutorialRequests, setTutorialRequests] = useState<{
+    water: number;
+    ball: number;
+  }>({ water: 0, ball: 0 });
   const [openModalCount, setOpenModalCount] = useState(() => getOpenModalCount());
   const [popHandledRevision, setPopHandledRevision] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(() => isCurrentlyFullscreen());
@@ -142,6 +153,10 @@ export default function App() {
     reason: 'conflict' | 'failed';
     message: string;
   } | null>(null);
+  const autostartRequestedRef = useRef<boolean>(
+    typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('autostart') === '1',
+  );
   const didMountFocusRef = useRef(false);
   const backGuardPhaseRef = useRef<BackGuardPhase>('idle');
   const screenRef = useRef<AppScreen>(screen);
@@ -407,6 +422,7 @@ export default function App() {
 
   const handleStartMode = useCallback(
     (mode: GameMode) => {
+      setTutorialRequests((prev) => (prev[mode] === 0 ? prev : { ...prev, [mode]: 0 }));
       chooseMode(mode);
       setIsPaused(false);
       setReturnScreen(screen);
@@ -428,6 +444,7 @@ export default function App() {
       if (!isLevelPlayable(mode, levelNumber)) {
         return;
       }
+      setTutorialRequests((prev) => (prev[mode] === 0 ? prev : { ...prev, [mode]: 0 }));
       if (profile.progression[mode].currentLevel !== levelNumber) {
         clearActiveRun(mode);
       }
@@ -477,6 +494,54 @@ export default function App() {
     setIsPaused(false);
     setScreen('main_menu');
   }, []);
+
+  const handleOpenTutorialForMode = useCallback(
+    (mode: GameMode) => {
+      setTutorialRequests((prev) => ({
+        ...prev,
+        [mode]: prev[mode] + 1,
+      }));
+      chooseMode(mode);
+      setIsPaused(false);
+      setReturnScreen(screen);
+      setScreen(mode === 'water' ? 'water_sort' : 'ball_sort');
+    },
+    [chooseMode, screen],
+  );
+
+  const handleStartFromWelcome = useCallback(
+    (mode: GameMode, withTutorial: boolean) => {
+      if (!replayWelcomeOpen) {
+        dismissWelcomeOnboarding({ skipped: false });
+      }
+      setReplayWelcomeOpen(false);
+      if (withTutorial) {
+        handleOpenTutorialForMode(mode);
+      } else {
+        handleStartMode(mode);
+      }
+    },
+    [
+      dismissWelcomeOnboarding,
+      handleOpenTutorialForMode,
+      handleStartMode,
+      replayWelcomeOpen,
+    ],
+  );
+
+  const handleSkipWelcome = useCallback(() => {
+    if (!replayWelcomeOpen) {
+      dismissWelcomeOnboarding({ skipped: true });
+    }
+    setReplayWelcomeOpen(false);
+  }, [dismissWelcomeOnboarding, replayWelcomeOpen]);
+
+  const showWelcomeModal =
+    screen === 'main_menu' &&
+    (replayWelcomeOpen ||
+      shouldShowWelcomeOnboarding(profile, {
+        autostart: autostartRequestedRef.current,
+      }));
 
   return (
     <div className="app-backdrop min-h-[100dvh] w-full text-slate-100 flex flex-col safe-area-shell">
@@ -592,6 +657,7 @@ export default function App() {
             onBack={returnToMainMenu}
             onStartMode={handleStartMode}
             onOpenLevelSelect={handleOpenLevelSelect}
+            onOpenTutorial={handleOpenTutorialForMode}
           />
         )}
 
@@ -610,6 +676,12 @@ export default function App() {
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
+            autostartRequested={autostartRequestedRef.current}
+            tutorialOpenRequest={tutorialRequests.water}
+            onCompleteTutorial={() => {
+              setTutorialRequests((prev) => (prev.water === 0 ? prev : { ...prev, water: 0 }));
+              completeModeTutorial('water');
+            }}
           />
         )}
 
@@ -628,6 +700,12 @@ export default function App() {
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
+            autostartRequested={autostartRequestedRef.current}
+            tutorialOpenRequest={tutorialRequests.ball}
+            onCompleteTutorial={() => {
+              setTutorialRequests((prev) => (prev.ball === 0 ? prev : { ...prev, ball: 0 }));
+              completeModeTutorial('ball');
+            }}
           />
         )}
 
@@ -692,6 +770,13 @@ export default function App() {
             conflictInfo={conflictInfo}
             onBack={handleBackFromSettings}
             onUpdateSettings={updateSettings}
+            onReplayWelcome={() => {
+              setIsPaused(false);
+              setReplayWelcomeOpen(true);
+              setScreen('main_menu');
+            }}
+            onReplayModeTutorial={handleOpenTutorialForMode}
+            onResetOnboarding={resetOnboarding}
             onResetProfile={resetLocalProgress}
             onExportSave={exportSaveData}
             onPreviewImportSave={previewImportSave}
@@ -701,6 +786,15 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      <WelcomeOnboardingModal
+        open={showWelcomeModal}
+        defaultMode={profile.activeMode}
+        colorblindLabels={profile.settings.colorblindLabels}
+        isReplay={replayWelcomeOpen}
+        onStartMode={handleStartFromWelcome}
+        onSkip={handleSkipWelcome}
+      />
     </div>
   );
 }

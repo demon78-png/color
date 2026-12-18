@@ -41,9 +41,12 @@ import {
 } from '../storage/saveSystem';
 import {
   completeBallSortLevel,
+  completeProfileModeTutorial,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
+  dismissProfileWelcomeOnboarding,
   recordActivePlayTime,
+  resetProfileOnboarding,
   selectModeLevel,
   setActiveGameMode,
   tryUpdatePlayerDisplayName,
@@ -95,6 +98,9 @@ export interface GameSaveState {
     ok: boolean;
     error?: string;
   };
+  dismissWelcomeOnboarding: (options?: { skipped?: boolean }) => void;
+  completeModeTutorial: (mode: GameMode) => void;
+  resetOnboarding: () => void;
   chooseMode: (mode: GameMode) => void;
   chooseLevel: (mode: GameMode, levelNumber: number) => void;
   completeWaterLevel: (
@@ -416,6 +422,24 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const dismissWelcomeOnboarding = useCallback(
+    (options: { skipped?: boolean } = {}) => {
+      persistProfile(dismissProfileWelcomeOnboarding(profileRef.current, options));
+    },
+    [persistProfile],
+  );
+
+  const completeModeTutorial = useCallback(
+    (mode: GameMode) => {
+      persistProfile(completeProfileModeTutorial(profileRef.current, mode));
+    },
+    [persistProfile],
+  );
+
+  const resetOnboarding = useCallback(() => {
+    persistProfile(resetProfileOnboarding(profileRef.current));
+  }, [persistProfile]);
+
   const chooseMode = useCallback(
     (mode: GameMode) => {
       persistProfile(setActiveGameMode(profileRef.current, mode));
@@ -674,6 +698,9 @@ export function useGameSave(): GameSaveState {
     updateSettings,
     updateDisplayName,
     updateCustomization,
+    dismissWelcomeOnboarding,
+    completeModeTutorial,
+    resetOnboarding,
     chooseMode,
     chooseLevel,
     completeWaterLevel,

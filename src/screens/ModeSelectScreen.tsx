@@ -1,5 +1,5 @@
 import React from 'react';
-import { Grid3X3, Play } from 'lucide-react';
+import { BookOpen, Grid3X3, Play } from 'lucide-react';
 import { BallTubeSvg } from '../components/ball-sort/BallTubeSvg';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
@@ -15,6 +15,7 @@ interface ModeSelectScreenProps {
   onBack: () => void;
   onStartMode: (mode: GameMode) => void;
   onOpenLevelSelect: (mode: GameMode) => void;
+  onOpenTutorial?: (mode: GameMode) => void;
 }
 
 export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
@@ -22,6 +23,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   onBack,
   onStartMode,
   onOpenLevelSelect,
+  onOpenTutorial,
 }) => {
   const waterSummary = getModeSummaryStats(profile.progression.water);
   const ballSummary = getModeSummaryStats(profile.progression.ball);
@@ -93,10 +95,10 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <GameButton
                 variant="cyan"
-                fullWidth
+                className="flex-1 min-w-[160px]"
                 onClick={() => onStartMode('water')}
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -109,6 +111,17 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
                 <Grid3X3 className="w-4 h-4" />
                 Levels
               </GameButton>
+              {onOpenTutorial && (
+                <GameButton
+                  variant="ghost"
+                  aria-label="Open Water Sort tutorial"
+                  data-testid="mode-select-water-tutorial"
+                  onClick={() => onOpenTutorial('water')}
+                >
+                  <BookOpen className="w-4 h-4 text-sky-300" />
+                  <span>Tutorial</span>
+                </GameButton>
+              )}
             </div>
           </GlassPanel>
 
@@ -168,10 +181,10 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <GameButton
                 variant="violet"
-                fullWidth
+                className="flex-1 min-w-[160px]"
                 onClick={() => onStartMode('ball')}
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -184,6 +197,17 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
                 <Grid3X3 className="w-4 h-4" />
                 Levels
               </GameButton>
+              {onOpenTutorial && (
+                <GameButton
+                  variant="ghost"
+                  aria-label="Open Ball Sort tutorial"
+                  data-testid="mode-select-ball-tutorial"
+                  onClick={() => onOpenTutorial('ball')}
+                >
+                  <BookOpen className="w-4 h-4 text-purple-300" />
+                  <span>Tutorial</span>
+                </GameButton>
+              )}
             </div>
           </GlassPanel>
         </div>

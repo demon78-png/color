@@ -27,6 +27,12 @@ import {
   syncProfileXpProgression,
 } from '../profile/playerProgressionService';
 import {
+  createInitialOnboardingState,
+  markModeTutorialCompleted,
+  markWelcomeDismissed,
+  resetOnboardingPrompts,
+} from '../onboarding/onboardingConfig';
+import {
   applyCustomizationUpdate,
   createInitialCustomizationState,
   resolveCustomizationWithUnlocks,
@@ -35,6 +41,7 @@ import {
 import type { GameMode } from '../types/game';
 import type { LevelStarRating } from '../types/level';
 import type {
+  OnboardingState,
   PlayerProfile,
   PlayerSettings,
   ProfileCustomizationState,
@@ -166,6 +173,7 @@ export function createDefaultPlayerProfile(nowIso: string = new Date().toISOStri
     dailyChallenge: createInitialDailyChallengeState(),
     xpProgression: createInitialXpProgressionState(),
     customization: createInitialCustomizationState(),
+    onboarding: createInitialOnboardingState(),
   };
 }
 
@@ -228,6 +236,57 @@ export function updateProfileCustomization(
   nowIso: string = new Date().toISOString(),
 ) {
   return applyCustomizationUpdate(profile, patch, nowIso);
+}
+
+export function updateProfileOnboarding(
+  profile: PlayerProfile,
+  patch: Partial<OnboardingState>,
+  nowIso: string = new Date().toISOString(),
+): PlayerProfile {
+  const current = profile.onboarding ?? createInitialOnboardingState();
+  return {
+    ...profile,
+    lastActiveIso: nowIso,
+    onboarding: {
+      ...current,
+      ...patch,
+    },
+  };
+}
+
+export function dismissProfileWelcomeOnboarding(
+  profile: PlayerProfile,
+  options: { skipped?: boolean } = {},
+  nowIso: string = new Date().toISOString(),
+): PlayerProfile {
+  return {
+    ...profile,
+    lastActiveIso: nowIso,
+    onboarding: markWelcomeDismissed(profile.onboarding, options),
+  };
+}
+
+export function completeProfileModeTutorial(
+  profile: PlayerProfile,
+  mode: GameMode,
+  nowIso: string = new Date().toISOString(),
+): PlayerProfile {
+  return {
+    ...profile,
+    lastActiveIso: nowIso,
+    onboarding: markModeTutorialCompleted(profile.onboarding, mode),
+  };
+}
+
+export function resetProfileOnboarding(
+  profile: PlayerProfile,
+  nowIso: string = new Date().toISOString(),
+): PlayerProfile {
+  return {
+    ...profile,
+    lastActiveIso: nowIso,
+    onboarding: resetOnboardingPrompts(),
+  };
 }
 
 export function recordActivePlayTime(

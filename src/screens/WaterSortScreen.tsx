@@ -5,6 +5,7 @@ import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
 import { GameHudBar } from '../components/game/GameHudBar';
 import { PauseMenuModal } from '../components/game/PauseMenuModal';
+import { ModeTutorialOverlay } from '../components/onboarding/ModeTutorialOverlay';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
@@ -13,6 +14,7 @@ import {
   type ActivePourAnimation,
 } from '../components/water-sort/WaterSortBoardPreview';
 import { WaterSortVictoryModal } from '../components/water-sort/WaterSortVictoryModal';
+import { shouldAutoOpenModeTutorial } from '../onboarding/onboardingConfig';
 import type { BoosterConsumeResult } from '../economy/boosterService';
 import {
   addExtraBottle,
@@ -77,6 +79,9 @@ interface WaterSortScreenProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
+  autostartRequested?: boolean;
+  tutorialOpenRequest?: number;
+  onCompleteTutorial?: () => void;
 }
 
 export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
@@ -93,6 +98,9 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   isFullscreen = false,
   onToggleFullscreen,
   onPauseStateChange,
+  autostartRequested = false,
+  tutorialOpenRequest = 0,
+  onCompleteTutorial,
 }) => {
   const requestedLevel = profile.progression.water.currentLevel;
   const initialPlayableLevel = resolvePlayableWaterLevel(requestedLevel);
@@ -162,6 +170,18 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const [victoryOpen, setVictoryOpen] = useState(false);
   const [victoryOutcome, setVictoryOutcome] =
     useState<WaterSortCompletionOutcome | null>(null);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(
+    () =>
+      Boolean(levelDef.hasPlayableConfiguration && boardValidation.valid) &&
+      (tutorialOpenRequest > 0 ||
+        shouldAutoOpenModeTutorial(profile, 'water', {
+          autostart: autostartRequested,
+        })),
+  );
+  const [tutorialIsReplay, setTutorialIsReplay] = useState<boolean>(() =>
+    Boolean(profile.onboarding?.waterTutorialCompleted),
+  );
+  const lastTutorialRequestRef = useRef<number>(tutorialOpenRequest);
 
   const [statusNote, setStatusNote] = useState<string>(() =>
     restoredFromActiveRun
@@ -210,6 +230,19 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
   useEffect(() => {
+    if (tutorialOpenRequest > lastTutorialRequestRef.current) {
+      lastTutorialRequestRef.current = tutorialOpenRequest;
+      setTutorialIsReplay(true);
+      setTutorialOpen(true);
+    }
+  }, [tutorialOpenRequest]);
+
+  const handleDismissTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    onCompleteTutorial?.();
+  }, [onCompleteTutorial]);
+
+  useEffect(() => {
     if (!isPlayableBoard) return;
     const current = gameStateRef.current;
     if (current.isCompleted) {
@@ -240,6 +273,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     active:
       isPlayableBoard &&
       !paused &&
+      !tutorialOpen &&
       !restartConfirmOpen &&
       purchasePromptBooster === null &&
       !victoryOpen &&
@@ -709,7 +743,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   useEffect(() => {
     const onScreenKeyDown = (event: KeyboardEvent) => {
       const hasBlockingModal =
-        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null;
+        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || tutorialOpen;
       const activeEl = document.activeElement;
 
       const pauseAction = parsePauseKeyAction(
@@ -778,7 +812,11 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     };
     const onRequestPause = () => {
       const hasBlockingModal =
-        victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || hasOpenModal();
+        victoryOpen ||
+        restartConfirmOpen ||
+        purchasePromptBooster !== null ||
+        tutorialOpen ||
+        hasOpenModal();
       if (!paused && !hasBlockingModal) {
         setPaused(true);
       }
@@ -789,7 +827,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       window.removeEventListener('keydown', onScreenKeyDown);
       window.removeEventListener('csg:request-pause', onRequestPause);
     };
-  }, [handleBottleTap, paused, purchasePromptBooster, restartConfirmOpen, victoryOpen]);
+  }, [
+    handleBottleTap,
+    paused,
+    purchasePromptBooster,
+    restartConfirmOpen,
+    tutorialOpen,
+    victoryOpen,
+  ]);
 
   const bestMovesDisplay =
     victoryOutcome?.profile.progression.water.records[activeLevelNumber]?.bestMoves ??
@@ -904,7 +949,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 invalidBottleIndex={invalidBottleIndex}
                 hintMove={hintMove}
                 reducedMotion={reducedMotion}
-                disabled={gameState.isCompleted || paused}
+                disabled={gameState.isCompleted || paused || tutorialOpen}
                 onBottleTap={handleBottleTap}
               />
               <div className="text-center text-xs text-slate-300/75 pt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -993,6 +1038,11 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           setPaused(false);
           onOpenLevelSelect();
         }}
+        onOpenTutorial={() => {
+          setPaused(false);
+          setTutorialIsReplay(true);
+          setTutorialOpen(true);
+        }}
         onOpenSettings={() => {
           setPaused(false);
           onOpenSettings();
@@ -1073,6 +1123,16 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           setVictoryOpen(false);
           onReturnMainMenu();
         }}
+      />
+
+      <ModeTutorialOverlay
+        open={tutorialOpen}
+        mode="water"
+        colorblindLabels={profile.settings.colorblindLabels}
+        reducedMotion={reducedMotion}
+        isReplay={tutorialIsReplay}
+        onComplete={handleDismissTutorial}
+        onSkip={handleDismissTutorial}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Grid3X3, Home, Play, RotateCcw, Settings } from 'lucide-react';
+import { BookOpen, Grid3X3, Home, Play, RotateCcw, Settings } from 'lucide-react';
 import type { GameMode } from '../../types/game';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
@@ -11,6 +11,7 @@ interface PauseMenuModalProps {
   onResume: () => void;
   onRestartPreview: () => void;
   onOpenLevelSelect: () => void;
+  onOpenTutorial?: () => void;
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
 }
@@ -22,6 +23,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onResume,
   onRestartPreview,
   onOpenLevelSelect,
+  onOpenTutorial,
   onOpenSettings,
   onReturnMainMenu,
 }) => {
@@ -49,6 +51,18 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           <Grid3X3 className="w-4 h-4" />
           Level Selection
         </GameButton>
+
+        {onOpenTutorial && (
+          <GameButton
+            variant="secondary"
+            fullWidth
+            onClick={onOpenTutorial}
+            data-testid="pause-tutorial-btn"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>How to Play ({modeLabel})</span>
+          </GameButton>
+        )}
 
         <GameButton variant="secondary" fullWidth onClick={onOpenSettings}>
           <Settings className="w-4 h-4" />

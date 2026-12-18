@@ -21,7 +21,7 @@ export const CoinDisplay: React.FC<CoinDisplayProps> = ({ coins, className = '' 
 
   return (
     <div
-      className={`inline-flex items-center gap-1.5 sm:gap-2 min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-full glass-panel-subtle transition-transform ${
+      className={`inline-flex items-center gap-1.5 sm:gap-2 min-h-[40px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 rounded-2xl glass-panel-subtle transition-transform ${
         popping ? 'animate-coin-pop border-amber-300/40' : ''
       } ${className}`}
       aria-label={`Coin balance: ${formatNumber(coins)} coins`}

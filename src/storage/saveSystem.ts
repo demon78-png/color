@@ -14,6 +14,7 @@ import {
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
+import { sanitizeOnboardingState } from '../onboarding/onboardingConfig';
 import {
   sanitizeXpProgression,
   syncProfileXpProgression,
@@ -119,6 +120,7 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'economy',
     'xpProgression',
     'customization',
+    'onboarding',
   ];
   return keys.some((key) => key in record && record[key] !== undefined);
 }
@@ -423,6 +425,14 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
   );
   const xpProgression = sanitizeXpProgression(raw.xpProgression);
   const customization = sanitizeRawCustomization(raw.customization);
+  const totalLevelsCompleted = sanitizePositiveInt(rawStats.totalLevelsCompleted, 0);
+  const hasPriorProgress =
+    waterProg.highestUnlockedLevel > 1 ||
+    ballProg.highestUnlockedLevel > 1 ||
+    totalLevelsCompleted > 0 ||
+    dailyChallenge.totalCompleted > 0 ||
+    xpProgression.totalXp > 0;
+  const onboarding = sanitizeOnboardingState(raw.onboarding, hasPriorProgress);
 
   const sanitizedProfile: PlayerProfile = {
     playerId:
@@ -439,7 +449,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     activeMode,
     statistics: {
       totalMovesMade: sanitizePositiveInt(rawStats.totalMovesMade, 0),
-      totalLevelsCompleted: sanitizePositiveInt(rawStats.totalLevelsCompleted, 0),
+      totalLevelsCompleted,
       waterLevelsCompleted: sanitizePositiveInt(rawStats.waterLevelsCompleted, 0),
       ballLevelsCompleted: sanitizePositiveInt(rawStats.ballLevelsCompleted, 0),
       totalStarsEarned: sanitizePositiveInt(rawStats.totalStarsEarned, 0),
@@ -469,6 +479,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     dailyChallenge,
     xpProgression,
     customization,
+    onboarding,
   };
 
   return sanitizedProfile;
@@ -670,7 +681,13 @@ export function verifyPersistedPrimarySave(
       (expected.profile.customization !== undefined &&
         (!isPlainRecord(profile.customization) ||
           typeof profile.customization.avatarId !== 'string' ||
-          !Array.isArray(profile.customization.equippedBadgeIds)))
+          !Array.isArray(profile.customization.equippedBadgeIds))) ||
+      (expected.profile.onboarding !== undefined &&
+        (!isPlainRecord(profile.onboarding) ||
+          typeof profile.onboarding.welcomeCompleted !== 'boolean' ||
+          typeof profile.onboarding.welcomeSkipped !== 'boolean' ||
+          typeof profile.onboarding.waterTutorialCompleted !== 'boolean' ||
+          typeof profile.onboarding.ballTutorialCompleted !== 'boolean'))
     ) {
       return false;
     }

@@ -5,8 +5,10 @@ import { claimDailyReward, getDailyRewardStatus } from '../rewards/dailyRewardsS
 import { claimStarChest } from '../rewards/starChestService';
 import {
   completeBallSortLevel,
+  completeProfileModeTutorial,
   completeWaterSortLevel,
   createDefaultPlayerProfile,
+  dismissProfileWelcomeOnboarding,
 } from '../systems/profileManager';
 import {
   getSaveExportFilename,
@@ -38,6 +40,8 @@ test('M7: exports valid JSON backup file and imports cleanly while preserving du
   const nowDate = new Date('2026-12-13T09:00:00.000Z');
   let profile = createDefaultPlayerProfile('2026-12-10T00:00:00.000Z');
   profile.displayName = 'Offline Master';
+  profile = dismissProfileWelcomeOnboarding(profile, { skipped: false }, '2026-12-13T07:50:00.000Z');
+  profile = completeProfileModeTutorial(profile, 'water', '2026-12-13T07:55:00.000Z');
   profile = completeWaterSortLevel(profile, 1, 14, 18, '2026-12-13T08:00:00.000Z').profile;
   profile = completeBallSortLevel(profile, 1, 15, 18, '2026-12-13T08:10:00.000Z').profile;
   const dailyRes = claimDailyReward(profile, nowDate);
@@ -72,6 +76,9 @@ test('M7: exports valid JSON backup file and imports cleanly while preserving du
     loaded.profile.customization?.avatarId,
     profile.customization?.avatarId,
   );
+  assert.equal(loaded.profile.onboarding?.welcomeCompleted, true);
+  assert.equal(loaded.profile.onboarding?.waterTutorialCompleted, true);
+  assert.equal(loaded.profile.onboarding?.ballTutorialCompleted, false);
 
   // Duplicate protections stay enforced after import:
   const replayWater = completeWaterSortLevel(loaded.profile, 1, 12, 18);

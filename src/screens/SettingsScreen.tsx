@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   Download,
   Eye,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Upload,
   Volume2,
   VolumeX,
@@ -26,6 +28,7 @@ import { TopNavHeader } from '../components/shared/TopNavHeader';
 import type { SaveConflictInfo } from '../hooks/useGameSave';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { ParseImportResult } from '../storage/saveExportImport';
+import type { GameMode } from '../types/game';
 import type { PlayerProfile, PlayerSettings } from '../types/profile';
 import {
   CURRENT_SAVE_VERSION,
@@ -43,6 +46,9 @@ interface SettingsScreenProps {
   conflictInfo: SaveConflictInfo | null;
   onBack: () => void;
   onUpdateSettings: (patch: Partial<PlayerSettings>) => void;
+  onReplayWelcome?: () => void;
+  onReplayModeTutorial?: (mode: GameMode) => void;
+  onResetOnboarding?: () => void;
   onResetProfile: () => void;
   onExportSave: () => { ok: boolean; filename: string; content: string; error?: string };
   onPreviewImportSave: (rawText: string) => ParseImportResult;
@@ -75,6 +81,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   conflictInfo,
   onBack,
   onUpdateSettings,
+  onReplayWelcome,
+  onReplayModeTutorial,
+  onResetOnboarding,
   onResetProfile,
   onExportSave,
   onPreviewImportSave,
@@ -85,6 +94,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const isOnline = useOnlineStatus();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [tutorialResetNote, setTutorialResetNote] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<{
     rawText: string;
     summary: ImportSaveSummary;
@@ -96,6 +106,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const [hapticFeedbackNote, setHapticFeedbackNote] = useState<string | null>(null);
   const hapticsSupported = soundService.isHapticsSupported();
+  const waterTutDone = Boolean(profile.onboarding?.waterTutorialCompleted);
+  const ballTutDone = Boolean(profile.onboarding?.ballTutorialCompleted);
 
   const toggleRows: Array<{
     key: keyof PlayerSettings;
@@ -394,6 +406,102 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             );
           })}
+        </GlassPanel>
+
+        <GlassPanel className="p-5 sm:p-6 space-y-4" data-testid="settings-tutorials-panel">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/8 border border-white/10 flex items-center justify-center text-sky-300 shrink-0">
+              <BookOpen className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h2 className="font-display text-base font-bold text-white">
+                Tutorials &amp; How to Play
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300/80">
+                Replay mode guides or review game controls anytime without affecting your progress or coins.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-white/[0.04] border border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-sky-200">Water Sort Tutorial</div>
+                <div className="text-[11px] text-slate-300/75">
+                  {waterTutDone ? 'Completed · Ready to replay' : 'Not yet viewed'}
+                </div>
+              </div>
+              {onReplayModeTutorial && (
+                <GameButton
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs shrink-0 min-h-[38px]"
+                  data-testid="settings-replay-water-tutorial"
+                  onClick={() => onReplayModeTutorial('water')}
+                >
+                  Open
+                </GameButton>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-white/[0.04] border border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-purple-200">Ball Sort Tutorial</div>
+                <div className="text-[11px] text-slate-300/75">
+                  {ballTutDone ? 'Completed · Ready to replay' : 'Not yet viewed'}
+                </div>
+              </div>
+              {onReplayModeTutorial && (
+                <GameButton
+                  variant="secondary"
+                  className="px-3 py-1.5 text-xs shrink-0 min-h-[38px]"
+                  data-testid="settings-replay-ball-tutorial"
+                  onClick={() => onReplayModeTutorial('ball')}
+                >
+                  Open
+                </GameButton>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onReplayWelcome && (
+              <GameButton
+                variant="secondary"
+                className="text-xs sm:text-sm"
+                data-testid="settings-replay-welcome"
+                onClick={onReplayWelcome}
+              >
+                <Sparkles className="w-4 h-4 text-indigo-300" />
+                <span>Welcome Guide</span>
+              </GameButton>
+            )}
+            {onResetOnboarding && (
+              <GameButton
+                variant="ghost"
+                className="text-xs sm:text-sm"
+                data-testid="settings-reset-onboarding"
+                onClick={() => {
+                  onResetOnboarding();
+                  setTutorialResetNote(
+                    'Beginner tutorial prompts reset. Progress, coins, and XP were left unchanged.',
+                  );
+                }}
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Reset Tutorial Prompts</span>
+              </GameButton>
+            )}
+          </div>
+
+          {tutorialResetNote && (
+            <p
+              role="status"
+              data-testid="settings-onboarding-reset-note"
+              className="text-xs text-emerald-200"
+            >
+              {tutorialResetNote}
+            </p>
+          )}
         </GlassPanel>
 
         <GlassPanel className="p-5 sm:p-6 space-y-5">

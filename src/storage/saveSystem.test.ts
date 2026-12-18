@@ -730,6 +730,17 @@ test('M7: verifyPersistedPrimarySave fails when storage alters any profile secti
         };
       },
     },
+    {
+      name: 'onboarding state',
+      mutate: (p) => {
+        p.onboarding = {
+          welcomeCompleted: true,
+          welcomeSkipped: true,
+          waterTutorialCompleted: true,
+          ballTutorialCompleted: true,
+        };
+      },
+    },
   ];
 
   for (const { name, mutate } of mutations) {

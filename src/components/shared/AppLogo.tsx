@@ -14,17 +14,17 @@ export const AppLogo: React.FC<AppLogoProps> = ({ size = 'md', showTagline = fal
         : 'w-10 h-10 sm:w-12 sm:h-12';
   const titleSize =
     size === 'sm'
-      ? 'text-base sm:text-lg'
+      ? 'text-sm sm:text-lg'
       : size === 'lg'
         ? 'text-2xl sm:text-4xl'
-        : 'text-base sm:text-2xl';
+        : 'text-sm sm:text-2xl';
 
   return (
-    <div className="flex items-center gap-2.5 sm:gap-3.5 select-none min-w-0">
+    <div className="flex items-center gap-2 sm:gap-3.5 select-none min-w-0">
       <div className={`${iconDimensions} shrink-0 relative`}>
         <svg
           viewBox="0 0 64 64"
-          className="w-full h-full drop-shadow-[0_6px_16px_rgba(79,70,229,0.45)]"
+          className="w-full h-full drop-shadow-[0_4px_12px_rgba(79,70,229,0.32)]"
           aria-hidden="true"
         >
           <defs>

@@ -49,6 +49,13 @@ export interface ProfileCustomizationState {
   equippedBadgeIds: string[];
 }
 
+export interface OnboardingState {
+  welcomeCompleted: boolean;
+  welcomeSkipped: boolean;
+  waterTutorialCompleted: boolean;
+  ballTutorialCompleted: boolean;
+}
+
 export interface PlayerProfile {
   playerId: string;
   displayName: string;
@@ -70,4 +77,5 @@ export interface PlayerProfile {
   dailyChallenge?: DailyChallengeState;
   xpProgression?: PlayerXpProgressionState;
   customization?: ProfileCustomizationState;
+  onboarding?: OnboardingState;
 }
