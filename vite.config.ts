@@ -58,22 +58,26 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/aistudio/**'],
           navigateFallback: 'index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/_aistudio/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
               urlPattern: ({url, sameOrigin}) =>
-                sameOrigin && !url.pathname.startsWith('/api/'),
+                sameOrigin &&
+                !url.pathname.startsWith('/api/') &&
+                !url.pathname.startsWith('/__') &&
+                !url.pathname.startsWith('/_aistudio') &&
+                !url.pathname.startsWith('/@vite'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'app-local-runtime',
-                networkTimeoutSeconds: 3,
+                networkTimeoutSeconds: 5,
                 expiration: {
                   maxEntries: 250,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -108,11 +112,49 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
-          navigateFallback: 'index.html',
+          enabled: false,
         },
       }),
+      // In Vite dev mode, serve a self-unregistering cleanup worker on /dev-sw.js and /sw.js
+      // so any browser with an older cached dev-sw.js recovers immediately instead of staying blank.
+      {
+        name: 'dev-sw-self-cleanup',
+        apply: 'serve',
+        configureServer(server) {
+          const cleanupWorker = `
+            self.addEventListener('install', () => {
+              self.skipWaiting();
+            });
+            self.addEventListener('activate', (event) => {
+              event.waitUntil((async () => {
+                try {
+                  const keys = await caches.keys();
+                  await Promise.all(keys.map((key) => caches.delete(key)));
+                } catch {}
+                try {
+                  await self.registration.unregister();
+                } catch {}
+                try {
+                  const clients = await self.clients.matchAll({ type: 'window' });
+                  for (const client of clients) {
+                    client.postMessage({ type: 'CSG_SW_CLEANED' });
+                  }
+                } catch {}
+              })());
+            });
+          `;
+          server.middlewares.use((req, res, next) => {
+            const url = req.url?.split('?')[0];
+            if (url === '/dev-sw.js' || url === '/sw.js') {
+              res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+              res.end(cleanupWorker);
+              return;
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
