@@ -4,6 +4,7 @@ import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface BallTubeSvgProps {
   balls: PuzzleColorId[];
+  accessibleBalls?: PuzzleColorId[];
   capacity?: number;
   tubeIndex: number;
   showColorSymbols?: boolean;
@@ -30,6 +31,7 @@ interface BallTubeSvgProps {
  */
 const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
   balls,
+  accessibleBalls,
   capacity = 4,
   tubeIndex,
   showColorSymbols = false,
@@ -57,8 +59,9 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
   const bottomCenterY = 154;
   const stepY = ballDiameter + 2.2;
 
-  const isEmpty = balls.length === 0;
-  const topColor = isEmpty ? null : balls[balls.length - 1];
+  const labelBalls = accessibleBalls ?? balls;
+  const isEmpty = labelBalls.length === 0;
+  const topColor = isEmpty ? null : labelBalls[labelBalls.length - 1];
   const topLabel = topColor ? PUZZLE_PALETTE[topColor].label : 'empty';
 
   const statusParts: string[] = [];
@@ -70,7 +73,7 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
 
   const tubeLabel = isEmpty
     ? `Tube ${tubeIndex + 1}, empty${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`
-    : `Tube ${tubeIndex + 1}, ${balls.length} of ${capacity} balls, top ${topLabel}${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`;
+    : `Tube ${tubeIndex + 1}, ${labelBalls.length} of ${capacity} balls, top ${topLabel}${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`;
 
   const motionClass = reducedMotion
     ? ''

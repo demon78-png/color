@@ -4,6 +4,7 @@ import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface WaterBottleSvgProps {
   layers: PuzzleColorId[];
+  accessibleLayers?: PuzzleColorId[];
   capacity?: number;
   bottleIndex: number;
   showColorSymbols?: boolean;
@@ -15,6 +16,7 @@ interface WaterBottleSvgProps {
   isCompleted?: boolean;
   justCompleted?: boolean;
   isPourSource?: boolean;
+  isPourSourceGhost?: boolean;
   isPourTarget?: boolean;
   pourDirection?: 'left' | 'right';
   pourAmount?: number;
@@ -34,6 +36,7 @@ interface WaterBottleSvgProps {
  */
 const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   layers,
+  accessibleLayers,
   capacity = 4,
   bottleIndex,
   showColorSymbols = false,
@@ -45,6 +48,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   isCompleted = false,
   justCompleted = false,
   isPourSource = false,
+  isPourSourceGhost = false,
   isPourTarget = false,
   pourDirection = 'right',
   pourAmount = 1,
@@ -65,8 +69,9 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   const innerTop = 50;
   const layerHeight = (innerBottom - innerTop) / capacity;
 
-  const isEmpty = layers.length === 0;
-  const topColor = isEmpty ? null : layers[layers.length - 1];
+  const labelLayers = accessibleLayers ?? layers;
+  const isEmpty = labelLayers.length === 0;
+  const topColor = isEmpty ? null : labelLayers[labelLayers.length - 1];
   const topLabel = topColor ? PUZZLE_PALETTE[topColor].label : 'empty';
 
   const statusParts: string[] = [];
@@ -78,7 +83,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
 
   const bottleLabel = isEmpty
     ? `Bottle ${bottleIndex + 1}, empty${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`
-    : `Bottle ${bottleIndex + 1}, ${layers.length} of ${capacity} layers, top ${topLabel}${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`;
+    : `Bottle ${bottleIndex + 1}, ${labelLayers.length} of ${capacity} layers, top ${topLabel}${statusParts.length ? `, ${statusParts.join(', ')}` : ''}`;
 
   const motionClass = reducedMotion
     ? ''
@@ -88,15 +93,17 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
     pourDirection === 'left' ? '-translate-y-4 -rotate-12' : '-translate-y-4 rotate-12';
 
   const transformClass =
-    isPourSource && !reducedMotion
-      ? pourTiltClass
-      : isSelected
-        ? reducedMotion
-          ? '-translate-y-1'
-          : '-translate-y-3.5 scale-[1.03]'
-        : isValidTarget && !reducedMotion
-          ? '-translate-y-0.5'
-          : '';
+    isPourSourceGhost
+      ? ''
+      : isPourSource && !reducedMotion
+        ? pourTiltClass
+        : isSelected
+          ? reducedMotion
+            ? '-translate-y-1'
+            : '-translate-y-3.5 scale-[1.03]'
+          : isValidTarget && !reducedMotion
+            ? '-translate-y-0.5'
+            : '';
 
   const stateRingClass = isInvalidTarget
     ? `ring-2 ring-rose-400/85 bg-rose-500/12 ${reducedMotion ? '' : 'animate-bottle-shake'}`
@@ -148,12 +155,35 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       <ellipse
         cx="48"
         cy="182"
-        rx={isSelected ? 22 : 28}
-        ry={isSelected ? 4 : 5}
-        fill="rgba(4, 6, 22, 0.55)"
+        rx={isPourSourceGhost ? 18 : isSelected ? 22 : 28}
+        ry={isPourSourceGhost ? 3.2 : isSelected ? 4 : 5}
+        fill={isPourSourceGhost ? 'rgba(4, 6, 22, 0.28)' : 'rgba(4, 6, 22, 0.55)'}
       />
 
-      {/* Pouring liquid stream & meniscus splash ripple into target bottle neck */}
+      {isPourSourceGhost ? (
+        <g opacity="0.45">
+          <path
+            d="M31 32 H65 V44 C65 49 76 54 76 66 V154 C76 168 65 174 48 174 C31 174 20 168 20 154 V66 C20 54 31 49 31 44 Z"
+            fill="rgba(148, 163, 184, 0.06)"
+            stroke="rgba(125, 211, 252, 0.42)"
+            strokeWidth="1.5"
+            strokeDasharray="5 4"
+          />
+          <rect
+            x="26"
+            y="24"
+            width="44"
+            height="9"
+            rx="4.5"
+            fill="rgba(148, 163, 184, 0.05)"
+            stroke="rgba(125, 211, 252, 0.35)"
+            strokeWidth="1.2"
+            strokeDasharray="4 3"
+          />
+        </g>
+      ) : (
+        <>
+      {/* Pouring liquid stream & meniscus splash ripple into target bottle neck (legacy fallback) */}
       {isPourTarget && streamSwatch && !reducedMotion && (
         <g key={`pour-${animationKey}`}>
           <g className="animate-pour-stream">
@@ -311,6 +341,8 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+        </>
+      )}
     </svg>
   );
 
@@ -339,6 +371,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       data-selected={isSelected ? 'true' : 'false'}
       data-valid-target={isValidTarget ? 'true' : 'false'}
       data-completed={isCompleted ? 'true' : 'false'}
+      data-pour-ghost={isPourSourceGhost ? 'true' : 'false'}
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[76px] sm:w-[94px]'
       } ${motionClass} ${transformClass} ${stateRingClass} ${

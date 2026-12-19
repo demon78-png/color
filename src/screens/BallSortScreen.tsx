@@ -54,6 +54,10 @@ import {
   resolveArrowNavigationIndex,
   shouldIgnoreKeyboardShortcut,
 } from '../game/shared/gameplayPolish';
+import {
+  computeBallTransferDurationMs,
+  type ActiveBallTransfer,
+} from '../game/shared/transferAnimation';
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
 import {
   clearActiveRun,
@@ -197,6 +201,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   );
   const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
   const [moveAnimationKey, setMoveAnimationKey] = useState<number>(0);
+  const [activeBallTransfer, setActiveBallTransfer] = useState<ActiveBallTransfer | null>(null);
   const [invalidTubeIndex, setInvalidTubeIndex] = useState<number | null>(null);
   const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(
@@ -243,10 +248,15 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
+  const handleBallTransferComplete = useCallback((transferId: number) => {
+    setActiveBallTransfer((prev) => (prev && prev.id === transferId ? null : prev));
+  }, []);
+
   useEffect(() => {
     if (paused) {
       clearTransientTimers();
       setMovedToIndex(null);
+      setActiveBallTransfer(null);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
     }
@@ -321,6 +331,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setMovedToIndex(null);
+      setActiveBallTransfer(null);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
       setHintMove(null);
@@ -356,6 +367,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setOverrideLevelDef(nextDef);
       if (nextDef.hasPlayableConfiguration && nextDef.previewContainers) {
         recordedWinForRunRef.current = false;
+        setActiveBallTransfer(null);
+        setMovedToIndex(null);
         setGameState(
           createInitialBallSortState({
             levelNumber: nextDef.levelNumber,
@@ -492,21 +505,38 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         const move = result.move;
         soundService.play('ball_move');
         soundService.pulseHaptic('light');
+        const distanceEstimatePx = Math.abs(move.toIndex - move.fromIndex) * 98;
+        const durationMs = computeBallTransferDurationMs(distanceEstimatePx);
         setGameState(result.state);
 
         if (!reducedMotion) {
           const animKey = (animKeyRef.current += 1);
           const token = (moveTokenRef.current += 1);
           setMoveAnimationKey(animKey);
-          setMovedToIndex(move.toIndex);
+          setMovedToIndex(null);
+          setActiveBallTransfer({
+            id: animKey,
+            fromIndex: move.fromIndex,
+            toIndex: move.toIndex,
+            color: move.color,
+            capacity: result.state.capacity,
+            fromBallIndex: Math.max(0, current.tubes[move.fromIndex].length - 1),
+            toBallIndex: Math.max(0, result.state.tubes[move.toIndex].length - 1),
+            wasSourceSelected: current.selectedTubeIndex === move.fromIndex,
+            durationMs,
+          });
           if (moveTimerRef.current !== null) {
             window.clearTimeout(moveTimerRef.current);
           }
+          // Safety fallback in case requestAnimationFrame is throttled in a background tab.
           moveTimerRef.current = window.setTimeout(() => {
             if (shouldClearAnimationToken(moveTokenRef.current, token)) {
-              setMovedToIndex(null);
+              setActiveBallTransfer((prev) => (prev && prev.id === animKey ? null : prev));
             }
-          }, 260);
+          }, durationMs + 180);
+        } else {
+          setActiveBallTransfer(null);
+          setMovedToIndex(null);
         }
 
         if (result.state.isCompleted && !recordedWinForRunRef.current) {
@@ -533,7 +563,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
               soundService.play('victory');
               setVictoryOpen(true);
             },
-            reducedMotion ? 20 : 260,
+            reducedMotion ? 20 : Math.min(durationMs + 40, 680),
           );
         } else {
           if (isTubeCompleted(result.state.tubes[move.toIndex], result.state.capacity)) {
@@ -548,7 +578,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 if (shouldClearAnimationToken(completeTokenRef.current, token)) {
                   setJustCompletedIndex(null);
                 }
-              }, 420);
+              }, Math.max(420, durationMs));
             }
           }
           const colorName = PUZZLE_PALETTE[move.color].label;
@@ -577,6 +607,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     clearActiveRun('ball');
     recordedWinForRunRef.current = false;
     setMovedToIndex(null);
+    setActiveBallTransfer(null);
     setInvalidTubeIndex(null);
     setJustCompletedIndex(null);
     setHintMove(null);
@@ -620,6 +651,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       completeTokenRef.current += 1;
       setHintMove(null);
       setMovedToIndex(null);
+      setActiveBallTransfer(null);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
       setGameState(undoRes.state);
@@ -685,6 +717,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       soundService.pulseHaptic('medium');
       moveTokenRef.current += 1;
       setMovedToIndex(null);
+      setActiveBallTransfer(null);
       setInvalidTubeIndex(null);
       setHintMove(null);
       setGameState(addedRes.state);
@@ -1038,6 +1071,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 justCompletedIndex={justCompletedIndex}
                 movedToIndex={movedToIndex}
                 moveAnimationKey={moveAnimationKey}
+                activeBallTransfer={activeBallTransfer}
+                onBallTransferComplete={handleBallTransferComplete}
                 invalidTubeIndex={invalidTubeIndex}
                 hintMove={hintMove}
                 reducedMotion={reducedMotion}

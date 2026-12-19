@@ -1,0 +1,529 @@
+import type { PuzzleColorId } from '../../types/game';
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface Rect2D {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export type TransferDirection = 'left' | 'right';
+
+export interface ActiveWaterPourTransfer {
+  id: number;
+  fromIndex: number;
+  toIndex: number;
+  color: PuzzleColorId;
+  amount: number;
+  capacity: number;
+  sourceBeforeLayers: PuzzleColorId[];
+  sourceAfterLayers: PuzzleColorId[];
+  destBeforeLayers: PuzzleColorId[];
+  destAfterLayers: PuzzleColorId[];
+  durationMs: number;
+}
+
+export interface ActiveBallTransfer {
+  id: number;
+  fromIndex: number;
+  toIndex: number;
+  color: PuzzleColorId;
+  capacity: number;
+  fromBallIndex: number;
+  toBallIndex: number;
+  wasSourceSelected: boolean;
+  durationMs: number;
+}
+
+export function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+export function easeInCubic(t: number): number {
+  const x = clamp01(t);
+  return x * x * x;
+}
+
+export function easeOutBack(t: number, overshoot = 1.45): number {
+  const x = clamp01(t);
+  const c3 = overshoot + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + overshoot * Math.pow(x - 1, 2);
+}
+
+export function computeWaterPourDurationMs(amount: number): number {
+  const safeAmount = Math.max(1, Math.min(4, Math.round(amount)));
+  return 640 + (safeAmount - 1) * 95;
+}
+
+export function computeBallTransferDurationMs(horizontalDistancePx: number): number {
+  const dist = Math.max(0, horizontalDistancePx);
+  return Math.round(Math.min(620, Math.max(460, 440 + dist * 0.24)));
+}
+
+/**
+ * Water bottle SVG coordinate constants (matches WaterBottleSvg viewBox="0 0 96 190").
+ */
+export const WATER_BOTTLE_SVG = {
+  viewBoxWidth: 96,
+  viewBoxHeight: 190,
+  pivotX: 48,
+  pivotY: 96,
+  rimCenterX: 48,
+  rimCenterY: 28,
+  rimLeftX: 30,
+  rimRightX: 66,
+  innerBottom: 166,
+  innerTop: 50,
+} as const;
+
+/**
+ * Ball tube SVG coordinate constants (matches BallTubeSvg viewBox="0 0 88 190").
+ */
+export const BALL_TUBE_SVG = {
+  viewBoxWidth: 88,
+  viewBoxHeight: 190,
+  centerX: 44,
+  rimTopY: 24,
+  ballRadius: 15.2,
+  bottomCenterY: 154,
+  stepY: 15.2 * 2 + 2.2,
+  selectedLiftY: 8,
+} as const;
+
+export function getWaterSurfaceSvgY(layerCount: number, capacity: number): number {
+  const safeCap = Math.max(1, capacity);
+  const layerHeight = (WATER_BOTTLE_SVG.innerBottom - WATER_BOTTLE_SVG.innerTop) / safeCap;
+  return Math.max(
+    WATER_BOTTLE_SVG.innerTop - 4,
+    WATER_BOTTLE_SVG.innerBottom - Math.max(0, layerCount) * layerHeight,
+  );
+}
+
+export function getBallCenterSvgY(ballIndex: number): number {
+  return BALL_TUBE_SVG.bottomCenterY - Math.max(0, ballIndex) * BALL_TUBE_SVG.stepY;
+}
+
+export function mapSvgPointToRect(
+  rect: Rect2D,
+  svgX: number,
+  svgY: number,
+  viewBoxWidth: number,
+  viewBoxHeight: number,
+): Point2D {
+  return {
+    x: rect.left + (svgX / viewBoxWidth) * rect.width,
+    y: rect.top + (svgY / viewBoxHeight) * rect.height,
+  };
+}
+
+export interface WaterPourFrame {
+  phase: 'approach' | 'pour' | 'return';
+  direction: TransferDirection;
+  /** Translation offset relative to source bottle top-left */
+  bottleX: number;
+  bottleY: number;
+  /** Signed rotation in degrees (+ pours right, - pours left) */
+  angleDeg: number;
+  /** Live source liquid unit count (decreases smoothly from before -> after) */
+  sourceLevelUnits: number;
+  /** Live destination liquid unit count (increases smoothly from before -> after) */
+  destLevelUnits: number;
+  /** 0..1 progress of liquid transfer */
+  pourProgress: number;
+  /** Stream opacity / activity */
+  streamActive: boolean;
+  streamOpacity: number;
+  /** Visual thickness in board-local px */
+  streamThickness: number;
+  /** Exact board-local spout origin (connected to tilted source mouth) */
+  spoutPoint: Point2D;
+  /** Exact board-local destination surface impact point */
+  impactPoint: Point2D;
+  /** Live wavy surface amplitude in SVG units */
+  waveAmplitude: number;
+  /** Live wave phase in radians */
+  wavePhase: number;
+  /** Subtle splash ripple 0..1 intensity */
+  rippleIntensity: number;
+}
+
+function rotatePoint(point: Point2D, origin: Point2D, angleRad: number): Point2D {
+  const dx = point.x - origin.x;
+  const dy = point.y - origin.y;
+  const cos = Math.cos(angleRad);
+  const sin = Math.sin(angleRad);
+  return {
+    x: origin.x + dx * cos - dy * sin,
+    y: origin.y + dx * sin + dy * cos,
+  };
+}
+
+/**
+ * Computes a single deterministic animation frame for the Water Sort pouring transfer.
+ * Guarantees that the curved liquid stream stays anchored to the tilted bottle spout
+ * and destination liquid surface across any layout size or row wrapping.
+ */
+export function computeWaterPourFrame(
+  rawT: number,
+  spec: Pick<
+    ActiveWaterPourTransfer,
+    'amount' | 'capacity' | 'sourceBeforeLayers' | 'sourceAfterLayers' | 'destBeforeLayers' | 'destAfterLayers'
+  >,
+  sourceRect: Rect2D,
+  destRect: Rect2D,
+): WaterPourFrame {
+  const t = clamp01(rawT);
+  const sourceCenterX = sourceRect.left + sourceRect.width * 0.5;
+  const destCenterX = destRect.left + destRect.width * 0.5;
+  const direction: TransferDirection = destCenterX < sourceCenterX ? 'left' : 'right';
+  const sign = direction === 'right' ? 1 : -1;
+
+  // Target pouring anchor: place tilted bottle mouth cleanly above & beside destination opening
+  const destRimY = destRect.top + (WATER_BOTTLE_SVG.rimCenterY / WATER_BOTTLE_SVG.viewBoxHeight) * destRect.height;
+  const targetSpoutY = destRimY - Math.max(16, destRect.height * 0.14);
+  const spoutOffsetLocal =
+    direction === 'right' ? WATER_BOTTLE_SVG.rimRightX - WATER_BOTTLE_SVG.pivotX : WATER_BOTTLE_SVG.rimLeftX - WATER_BOTTLE_SVG.pivotX;
+
+  const baseAngleDeg = sign * 54;
+  const maxAngleDeg = sign * (61 + Math.min(8, spec.amount * 2));
+
+  // Estimate rotated spout offset from bottle top-left at mid-pour angle
+  const midRad = ((baseAngleDeg + maxAngleDeg) * 0.5 * Math.PI) / 180;
+  const pivotLocalX = (WATER_BOTTLE_SVG.pivotX / WATER_BOTTLE_SVG.viewBoxWidth) * sourceRect.width;
+  const pivotLocalY = (WATER_BOTTLE_SVG.pivotY / WATER_BOTTLE_SVG.viewBoxHeight) * sourceRect.height;
+  const mouthLocalX =
+    pivotLocalX + (spoutOffsetLocal / WATER_BOTTLE_SVG.viewBoxWidth) * sourceRect.width;
+  const mouthLocalY =
+    (WATER_BOTTLE_SVG.rimCenterY / WATER_BOTTLE_SVG.viewBoxHeight) * sourceRect.height;
+  const rotatedMouthOffset = rotatePoint(
+    { x: mouthLocalX, y: mouthLocalY },
+    { x: pivotLocalX, y: pivotLocalY },
+    midRad,
+  );
+
+  const pourAnchorX = destCenterX - sign * Math.max(3, destRect.width * 0.04) - rotatedMouthOffset.x;
+  const pourAnchorY = targetSpoutY - rotatedMouthOffset.y;
+
+  const approachEnd = 0.25;
+  const pourEnd = 0.74;
+
+  let phase: WaterPourFrame['phase'] = 'approach';
+  let bottleX = sourceRect.left;
+  let bottleY = sourceRect.top;
+  let angleDeg = 0;
+  let pourProgress = 0;
+  let streamActive = false;
+  let streamOpacity = 0;
+  let rippleIntensity = 0;
+
+  if (t < approachEnd) {
+    phase = 'approach';
+    const p = easeInOutCubic(t / approachEnd);
+    const liftArc = Math.sin(p * Math.PI) * Math.min(28, sourceRect.height * 0.16);
+    bottleX = lerp(sourceRect.left, pourAnchorX, p);
+    bottleY = lerp(sourceRect.top, pourAnchorY, p) - liftArc;
+    angleDeg = lerp(0, baseAngleDeg, p);
+    pourProgress = 0;
+  } else if (t <= pourEnd) {
+    phase = 'pour';
+    const p = clamp01((t - approachEnd) / (pourEnd - approachEnd));
+    pourProgress = easeInOutCubic(p);
+    bottleX = pourAnchorX;
+    bottleY = pourAnchorY + Math.sin(p * Math.PI) * 2.5;
+    angleDeg = lerp(baseAngleDeg, maxAngleDeg, easeOutCubic(p));
+    streamActive = true;
+    const fadeIn = clamp01(p / 0.14);
+    const fadeOut = clamp01((1 - p) / 0.16);
+    streamOpacity = Math.min(fadeIn, fadeOut) * 0.96;
+    rippleIntensity = Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.92;
+  } else {
+    phase = 'return';
+    const p = easeInOutCubic((t - pourEnd) / (1 - pourEnd));
+    bottleX = lerp(pourAnchorX, sourceRect.left, p);
+    bottleY = lerp(pourAnchorY, sourceRect.top, p) - Math.sin(p * Math.PI) * 14;
+    angleDeg = lerp(maxAngleDeg, 0, p);
+    pourProgress = 1;
+    rippleIntensity = Math.max(0, (1 - p * 1.45) * 0.4);
+  }
+
+  const sourceBeforeCount = spec.sourceBeforeLayers.length;
+  const sourceAfterCount = spec.sourceAfterLayers.length;
+  const destBeforeCount = spec.destBeforeLayers.length;
+  const destAfterCount = spec.destAfterLayers.length;
+
+  const sourceLevelUnits = lerp(sourceBeforeCount, sourceAfterCount, pourProgress);
+  const destLevelUnits = lerp(destBeforeCount, destAfterCount, pourProgress);
+
+  const angleRad = (angleDeg * Math.PI) / 180;
+  const livePivot: Point2D = { x: bottleX + pivotLocalX, y: bottleY + pivotLocalY };
+  const liveMouth: Point2D = { x: bottleX + mouthLocalX, y: bottleY + mouthLocalY };
+  const spoutPoint = rotatePoint(liveMouth, livePivot, angleRad);
+
+  const destSurfaceSvgY = getWaterSurfaceSvgY(destLevelUnits, spec.capacity);
+  const impactPoint = mapSvgPointToRect(
+    destRect,
+    WATER_BOTTLE_SVG.rimCenterX,
+    destSurfaceSvgY,
+    WATER_BOTTLE_SVG.viewBoxWidth,
+    WATER_BOTTLE_SVG.viewBoxHeight,
+  );
+
+  const scaleFactor = Math.max(0.72, destRect.width / 82);
+  const thicknessBase = 6.4 + Math.max(0, Math.min(4, spec.amount) - 1) * 1.45;
+  const streamThickness =
+    thicknessBase * scaleFactor * (streamActive ? Math.max(0.55, Math.min(1, streamOpacity * 1.15)) : 0);
+
+  const wavePhase = t * Math.PI * 10;
+  const waveAmplitude =
+    phase === 'pour'
+      ? 2.8 + Math.min(1.6, spec.amount * 0.45)
+      : phase === 'return'
+        ? Math.max(0, (1 - (t - pourEnd) / (1 - pourEnd)) * 3.1)
+        : 0.6;
+
+  return {
+    phase,
+    direction,
+    bottleX,
+    bottleY,
+    angleDeg,
+    sourceLevelUnits,
+    destLevelUnits,
+    pourProgress,
+    streamActive,
+    streamOpacity,
+    streamThickness,
+    spoutPoint,
+    impactPoint,
+    waveAmplitude,
+    wavePhase,
+    rippleIntensity,
+  };
+}
+
+export interface BallTransferFrame {
+  phase: 'depart' | 'arc' | 'land';
+  center: Point2D;
+  scaleX: number;
+  scaleY: number;
+  rotationDeg: number;
+  shadowOpacity: number;
+  shadowScale: number;
+  shadowY: number;
+  opacity: number;
+}
+
+/**
+ * Computes a single deterministic animation frame for the Ball Sort curved arc transfer.
+ * Adapts apex height to real source/destination tube positions across desktop, mobile,
+ * and multi-row compact layouts.
+ */
+export function computeBallTransferFrame(
+  rawT: number,
+  spec: Pick<ActiveBallTransfer, 'fromBallIndex' | 'toBallIndex' | 'wasSourceSelected'>,
+  sourceRect: Rect2D,
+  destRect: Rect2D,
+): BallTransferFrame {
+  const t = clamp01(rawT);
+
+  const startSvgY = spec.wasSourceSelected
+    ? BALL_TUBE_SVG.selectedLiftY
+    : getBallCenterSvgY(spec.fromBallIndex);
+  const startPoint = mapSvgPointToRect(
+    sourceRect,
+    BALL_TUBE_SVG.centerX,
+    startSvgY,
+    BALL_TUBE_SVG.viewBoxWidth,
+    BALL_TUBE_SVG.viewBoxHeight,
+  );
+  const sourceApex = mapSvgPointToRect(
+    sourceRect,
+    BALL_TUBE_SVG.centerX,
+    BALL_TUBE_SVG.rimTopY - 22,
+    BALL_TUBE_SVG.viewBoxWidth,
+    BALL_TUBE_SVG.viewBoxHeight,
+  );
+  const destApex = mapSvgPointToRect(
+    destRect,
+    BALL_TUBE_SVG.centerX,
+    BALL_TUBE_SVG.rimTopY - 22,
+    BALL_TUBE_SVG.viewBoxWidth,
+    BALL_TUBE_SVG.viewBoxHeight,
+  );
+  const endPoint = mapSvgPointToRect(
+    destRect,
+    BALL_TUBE_SVG.centerX,
+    getBallCenterSvgY(spec.toBallIndex),
+    BALL_TUBE_SVG.viewBoxWidth,
+    BALL_TUBE_SVG.viewBoxHeight,
+  );
+
+  const dx = destApex.x - sourceApex.x;
+  const arcSpan = Math.hypot(dx, destApex.y - sourceApex.y);
+  const arcLift = Math.min(72, Math.max(26, arcSpan * 0.19));
+  const controlPoint: Point2D = {
+    x: (sourceApex.x + destApex.x) * 0.5,
+    y: Math.min(sourceApex.y, destApex.y) - arcLift,
+  };
+  const spinDir = dx < 0 ? -1 : 1;
+
+  const departEnd = 0.22;
+  const arcEnd = 0.72;
+
+  if (t < departEnd) {
+    const p = easeOutCubic(t / departEnd);
+    const bounceOffset = Math.sin(p * Math.PI) * 5;
+    return {
+      phase: 'depart',
+      center: {
+        x: lerp(startPoint.x, sourceApex.x, p),
+        y: lerp(startPoint.y, sourceApex.y, p) - bounceOffset,
+      },
+      scaleX: lerp(1.0, 0.94, Math.sin(p * Math.PI)),
+      scaleY: lerp(1.0, 1.08, Math.sin(p * Math.PI)),
+      rotationDeg: spinDir * lerp(0, 18, p),
+      shadowOpacity: lerp(0.35, 0.18, p),
+      shadowScale: lerp(0.95, 0.65, p),
+      shadowY: sourceRect.top + sourceRect.height * 0.94,
+      opacity: 1,
+    };
+  }
+
+  if (t <= arcEnd) {
+    const p = easeInOutCubic((t - departEnd) / (arcEnd - departEnd));
+    const oneMinus = 1 - p;
+    // Quadratic Bézier curve between sourceApex and destApex
+    const x =
+      oneMinus * oneMinus * sourceApex.x +
+      2 * oneMinus * p * controlPoint.x +
+      p * p * destApex.x;
+    const y =
+      oneMinus * oneMinus * sourceApex.y +
+      2 * oneMinus * p * controlPoint.y +
+      p * p * destApex.y;
+
+    const stretch = Math.sin(p * Math.PI) * 0.04;
+    const floorSourceY = sourceRect.top + sourceRect.height * 0.94;
+    const floorDestY = destRect.top + destRect.height * 0.94;
+
+    return {
+      phase: 'arc',
+      center: { x, y },
+      scaleX: 1 + stretch,
+      scaleY: 1 - stretch * 0.6,
+      rotationDeg: spinDir * lerp(18, 220, p),
+      shadowOpacity: 0.16,
+      shadowScale: 0.56 + Math.abs(p - 0.5) * 0.18,
+      shadowY: lerp(floorSourceY, floorDestY, p),
+      opacity: 1,
+    };
+  }
+
+  // Landing & settling bounce inside destination tube
+  const p = clamp01((t - arcEnd) / (1 - arcEnd));
+  const dropPhaseEnd = 0.62;
+  if (p <= dropPhaseEnd) {
+    const dp = easeInCubic(p / dropPhaseEnd);
+    return {
+      phase: 'land',
+      center: {
+        x: endPoint.x,
+        y: lerp(destApex.y, endPoint.y, dp),
+      },
+      scaleX: lerp(0.95, 1.0, dp),
+      scaleY: lerp(1.07, 1.0, dp),
+      rotationDeg: spinDir * lerp(220, 270, dp),
+      shadowOpacity: lerp(0.2, 0.42, dp),
+      shadowScale: lerp(0.65, 1.0, dp),
+      shadowY: destRect.top + destRect.height * 0.94,
+      opacity: 1,
+    };
+  }
+
+  // Squash & settle oscillation
+  const sp = (p - dropPhaseEnd) / (1 - dropPhaseEnd);
+  const decay = 1 - sp;
+  const bounceY = -Math.abs(Math.sin(sp * Math.PI * 1.35)) * 7.5 * decay;
+  const squash = Math.sin(sp * Math.PI) * 0.11 * decay;
+
+  return {
+    phase: 'land',
+    center: {
+      x: endPoint.x,
+      y: endPoint.y + bounceY,
+    },
+    scaleX: 1 + squash,
+    scaleY: 1 - squash * 0.9,
+    rotationDeg: spinDir * 270,
+    shadowOpacity: 0.42 - decay * 0.08,
+    shadowScale: 1.0 + squash * 0.8,
+    shadowY: destRect.top + destRect.height * 0.94,
+    opacity: 1,
+  };
+}
+
+/**
+ * Masks the committed destination top ball while the travelling ball overlay is active
+ * so the ball is NEVER rendered twice simultaneously.
+ */
+export function getVisibleBallsDuringTransfer(
+  balls: PuzzleColorId[],
+  tubeIndex: number,
+  activeTransfer: Pick<ActiveBallTransfer, 'toIndex' | 'toBallIndex'> | null,
+): PuzzleColorId[] {
+  if (!activeTransfer || activeTransfer.toIndex !== tubeIndex) {
+    return balls;
+  }
+  if (balls.length <= activeTransfer.toBallIndex) {
+    return balls;
+  }
+  return balls.slice(0, activeTransfer.toBallIndex);
+}
+
+/**
+ * Builds a subtle wavy meniscus SVG path for the top surface of a liquid column.
+ */
+export function buildWavyMeniscusPath(
+  leftX: number,
+  rightX: number,
+  surfaceY: number,
+  amplitude: number,
+  phaseRad: number,
+  segments = 6,
+): string {
+  const width = rightX - leftX;
+  const clampedAmp = Math.max(0, Math.min(6, amplitude));
+  let path = `M ${leftX.toFixed(1)} ${(surfaceY + Math.sin(phaseRad) * clampedAmp).toFixed(1)}`;
+  for (let i = 1; i <= segments; i += 1) {
+    const frac = i / segments;
+    const x = leftX + width * frac;
+    const prevFrac = (i - 0.5) / segments;
+    const cx = leftX + width * prevFrac;
+    const cy = surfaceY + Math.sin(phaseRad + prevFrac * Math.PI * 2.2) * clampedAmp * 1.15;
+    const y = surfaceY + Math.sin(phaseRad + frac * Math.PI * 2.2) * clampedAmp;
+    path += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return path;
+}

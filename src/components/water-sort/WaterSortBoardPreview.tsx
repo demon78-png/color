@@ -1,8 +1,10 @@
-import React, { useId, useRef } from 'react';
+import React, { useCallback, useId, useRef } from 'react';
 import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
+import type { ActiveWaterPourTransfer } from '../../game/shared/transferAnimation';
 import type { PuzzleColorId } from '../../types/game';
 import { PuzzleSvgGradientDefs } from '../shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from './WaterBottleSvg';
+import { WaterPourOverlay } from './WaterPourOverlay';
 
 export interface ActivePourAnimation {
   fromIndex: number;
@@ -21,6 +23,8 @@ interface WaterSortBoardPreviewProps {
   completedIndices?: boolean[];
   justCompletedIndex?: number | null;
   pouringMove?: ActivePourAnimation | null;
+  activePour?: ActiveWaterPourTransfer | null;
+  onPourComplete?: (transferId: number) => void;
   invalidBottleIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
   reducedMotion?: boolean;
@@ -37,6 +41,8 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
   completedIndices,
   justCompletedIndex = null,
   pouringMove = null,
+  activePour = null,
+  onPourComplete,
   invalidBottleIndex = null,
   hintMove = null,
   reducedMotion = false,
@@ -44,6 +50,13 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
   onBottleTap,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
+  const handlePourDone = useCallback(
+    (transferId: number) => {
+      onPourComplete?.(transferId);
+    },
+    [onPourComplete],
+  );
+  const livePour = !reducedMotion ? activePour : null;
   const gradientPrefix = `ws-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onBottleTap === 'function';
   const compact = containers.length >= 9;
@@ -77,7 +90,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
     <div
       ref={boardRef}
       onKeyDown={handleBoardKeyDown}
-      className={`w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
+      className={`relative w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
         compact
           ? 'gap-x-2 gap-y-3.5 sm:gap-x-5 sm:gap-y-7 py-2 sm:py-5'
           : 'gap-x-2.5 gap-y-5 sm:gap-x-6 sm:gap-y-9 py-3.5 sm:py-6'
@@ -92,12 +105,16 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             : hintMove?.toIndex === idx
               ? 'to'
               : null;
+        const isPourSourceGhost = Boolean(livePour && livePour.fromIndex === idx);
+        const isLivePourDest = Boolean(livePour && livePour.toIndex === idx);
+        const displayedLayers = isLivePourDest ? livePour!.destBeforeLayers : layers;
 
         return (
           <WaterBottleSvg
             key={idx}
             bottleIndex={idx}
-            layers={layers}
+            layers={displayedLayers}
+            accessibleLayers={layers}
             capacity={capacity}
             compact={compact}
             showColorSymbols={showColorSymbols}
@@ -111,12 +128,13 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             )}
             isCompleted={Boolean(completedIndices?.[idx])}
             justCompleted={justCompletedIndex === idx}
-            isPourSource={pouringMove?.fromIndex === idx}
-            isPourTarget={pouringMove?.toIndex === idx}
+            isPourSource={!livePour && pouringMove?.fromIndex === idx}
+            isPourSourceGhost={isPourSourceGhost}
+            isPourTarget={!livePour && pouringMove?.toIndex === idx}
             pourDirection={pourDirection}
-            pourAmount={pouringMove?.toIndex === idx ? (pouringMove.amount ?? 1) : 1}
-            animationKey={pouringMove?.toIndex === idx ? (pouringMove.animationKey ?? 0) : 0}
-            pourColor={pouringMove?.toIndex === idx ? pouringMove.color : null}
+            pourAmount={!livePour && pouringMove?.toIndex === idx ? (pouringMove.amount ?? 1) : 1}
+            animationKey={!livePour && pouringMove?.toIndex === idx ? (pouringMove.animationKey ?? 0) : 0}
+            pourColor={!livePour && pouringMove?.toIndex === idx ? pouringMove.color : null}
             isInvalidTarget={invalidBottleIndex === idx}
             isHinted={hintRole !== null}
             hintRole={hintRole}
@@ -126,6 +144,13 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
           />
         );
       })}
+      <WaterPourOverlay
+        transfer={livePour}
+        boardRef={boardRef}
+        showColorSymbols={showColorSymbols}
+        gradientPrefix={gradientPrefix}
+        onComplete={handlePourDone}
+      />
     </div>
   );
 });

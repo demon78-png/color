@@ -1,7 +1,12 @@
-import React, { useId, useRef } from 'react';
+import React, { useCallback, useId, useRef } from 'react';
 import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
+import {
+  getVisibleBallsDuringTransfer,
+  type ActiveBallTransfer,
+} from '../../game/shared/transferAnimation';
 import type { PuzzleColorId } from '../../types/game';
 import { PuzzleSvgGradientDefs } from '../shared/PuzzleSvgGradientDefs';
+import { BallTransferOverlay } from './BallTransferOverlay';
 import { BallTubeSvg } from './BallTubeSvg';
 
 interface BallSortBoardPreviewProps {
@@ -14,6 +19,8 @@ interface BallSortBoardPreviewProps {
   justCompletedIndex?: number | null;
   movedToIndex?: number | null;
   moveAnimationKey?: number;
+  activeBallTransfer?: ActiveBallTransfer | null;
+  onBallTransferComplete?: (transferId: number) => void;
   invalidTubeIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
   reducedMotion?: boolean;
@@ -31,6 +38,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
   justCompletedIndex = null,
   movedToIndex = null,
   moveAnimationKey = 0,
+  activeBallTransfer = null,
+  onBallTransferComplete,
   invalidTubeIndex = null,
   hintMove = null,
   reducedMotion = false,
@@ -38,6 +47,13 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
   onTubeTap,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
+  const handleTransferDone = useCallback(
+    (transferId: number) => {
+      onBallTransferComplete?.(transferId);
+    },
+    [onBallTransferComplete],
+  );
+  const liveBallTransfer = !reducedMotion ? activeBallTransfer : null;
   const gradientPrefix = `bs-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onTubeTap === 'function';
   const compact = containers.length >= 9;
@@ -69,7 +85,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
     <div
       ref={boardRef}
       onKeyDown={handleBoardKeyDown}
-      className={`w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
+      className={`relative w-full max-w-3xl mx-auto flex flex-wrap items-end justify-center px-1 sm:px-2 ${
         compact
           ? 'gap-x-2 gap-y-3.5 sm:gap-x-5 sm:gap-y-7 py-2 sm:py-5'
           : 'gap-x-2.5 gap-y-5 sm:gap-x-6 sm:gap-y-9 py-3.5 sm:py-6'
@@ -84,12 +100,14 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
             : hintMove?.toIndex === idx
               ? 'to'
               : null;
+        const visibleBalls = getVisibleBallsDuringTransfer(balls, idx, liveBallTransfer);
 
         return (
           <BallTubeSvg
             key={idx}
             tubeIndex={idx}
-            balls={balls}
+            balls={visibleBalls}
+            accessibleBalls={balls}
             capacity={capacity}
             compact={compact}
             showColorSymbols={showColorSymbols}
@@ -103,8 +121,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
             )}
             isCompleted={Boolean(completedIndices?.[idx])}
             justCompleted={justCompletedIndex === idx}
-            isMoveTarget={movedToIndex === idx}
-            animationKey={movedToIndex === idx ? moveAnimationKey : 0}
+            isMoveTarget={!liveBallTransfer && movedToIndex === idx}
+            animationKey={!liveBallTransfer && movedToIndex === idx ? moveAnimationKey : 0}
             isInvalidTarget={invalidTubeIndex === idx}
             isHinted={hintRole !== null}
             hintRole={hintRole}
@@ -114,6 +132,12 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
           />
         );
       })}
+      <BallTransferOverlay
+        transfer={liveBallTransfer}
+        boardRef={boardRef}
+        showColorSymbols={showColorSymbols}
+        onComplete={handleTransferDone}
+      />
     </div>
   );
 });
