@@ -11,6 +11,7 @@ interface BoosterPurchaseModalProps {
   coinBalance: number;
   modeVariant?: 'cyan' | 'violet' | 'primary';
   actionVerb?: 'buy_and_use' | 'buy_only';
+  isSubmitting?: boolean;
   onConfirm: (boosterId: BoosterId) => void;
   onClose: () => void;
 }
@@ -34,6 +35,7 @@ export const BoosterPurchaseModal: React.FC<BoosterPurchaseModalProps> = ({
   coinBalance,
   modeVariant = 'primary',
   actionVerb = 'buy_and_use',
+  isSubmitting = false,
   onConfirm,
   onClose,
 }) => {
@@ -102,7 +104,7 @@ export const BoosterPurchaseModal: React.FC<BoosterPurchaseModalProps> = ({
           <GameButton
             variant={modeVariant}
             fullWidth
-            disabled={!canAfford}
+            disabled={!canAfford || isSubmitting}
             onClick={() => onConfirm(boosterId)}
             data-testid="confirm-booster-purchase"
             className="px-3 text-sm"
@@ -113,11 +115,13 @@ export const BoosterPurchaseModal: React.FC<BoosterPurchaseModalProps> = ({
               <ShoppingBag className="w-4 h-4 shrink-0" />
             )}
             <span>
-              {canAfford
-                ? actionVerb === 'buy_and_use'
-                  ? `Buy & Use · ${price}`
-                  : `Confirm · ${price}`
-                : 'Insufficient Coins'}
+              {isSubmitting
+                ? 'Processing…'
+                : canAfford
+                  ? actionVerb === 'buy_and_use'
+                    ? `Buy & Use · ${price}`
+                    : `Confirm · ${price}`
+                  : 'Insufficient Coins'}
             </span>
           </GameButton>
         </div>

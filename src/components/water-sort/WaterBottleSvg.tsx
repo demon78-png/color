@@ -1,5 +1,5 @@
 import React, { memo, useId } from 'react';
-import { AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown } from 'lucide-react';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
 
 interface WaterBottleSvgProps {
@@ -11,11 +11,14 @@ interface WaterBottleSvgProps {
   interactive?: boolean;
   disabled?: boolean;
   isSelected?: boolean;
+  isValidTarget?: boolean;
   isCompleted?: boolean;
   justCompleted?: boolean;
   isPourSource?: boolean;
   isPourTarget?: boolean;
   pourDirection?: 'left' | 'right';
+  pourAmount?: number;
+  animationKey?: number;
   isInvalidTarget?: boolean;
   isHinted?: boolean;
   hintRole?: 'from' | 'to' | null;
@@ -38,11 +41,14 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   interactive = false,
   disabled = false,
   isSelected = false,
+  isValidTarget = false,
   isCompleted = false,
   justCompleted = false,
   isPourSource = false,
   isPourTarget = false,
   pourDirection = 'right',
+  pourAmount = 1,
+  animationKey = 0,
   isInvalidTarget = false,
   isHinted = false,
   hintRole = null,
@@ -65,6 +71,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
 
   const statusParts: string[] = [];
   if (isSelected) statusParts.push('selected');
+  if (isValidTarget) statusParts.push('valid pour target');
   if (isCompleted) statusParts.push('completed');
   if (hintRole === 'from') statusParts.push('hint source');
   if (hintRole === 'to') statusParts.push('hint target');
@@ -75,7 +82,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
 
   const motionClass = reducedMotion
     ? ''
-    : 'transition-transform transition-shadow duration-200 ease-out';
+    : 'transition-[transform,box-shadow,background-color] duration-200 ease-out';
 
   const pourTiltClass =
     pourDirection === 'left' ? '-translate-y-4 -rotate-12' : '-translate-y-4 rotate-12';
@@ -87,19 +94,25 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         ? reducedMotion
           ? '-translate-y-1'
           : '-translate-y-3.5 scale-[1.03]'
-        : '';
+        : isValidTarget && !reducedMotion
+          ? '-translate-y-0.5'
+          : '';
 
   const stateRingClass = isInvalidTarget
     ? `ring-2 ring-rose-400/85 bg-rose-500/12 ${reducedMotion ? '' : 'animate-bottle-shake'}`
     : isSelected
-      ? 'ring-2 ring-sky-300/90 bg-sky-400/12 shadow-[0_0_26px_rgba(56,189,248,0.42)]'
+      ? 'ring-2 ring-sky-300/95 bg-sky-400/14 shadow-[0_0_26px_rgba(56,189,248,0.45)]'
       : isHinted
         ? 'ring-2 ring-amber-300/85 bg-amber-400/10 shadow-[0_0_24px_rgba(251,191,36,0.38)]'
-        : isCompleted
-          ? 'ring-1 ring-emerald-300/60 bg-emerald-400/10 shadow-[0_0_22px_rgba(16,185,129,0.24)]'
-          : '';
+        : isValidTarget
+          ? 'outline-[1.5px] outline-dashed outline-offset-0 outline-sky-300/80 bg-sky-400/[0.08] shadow-[0_0_18px_rgba(56,189,248,0.24)]'
+          : isCompleted
+            ? 'ring-1 ring-emerald-300/60 bg-emerald-400/10 shadow-[0_0_22px_rgba(16,185,129,0.24)]'
+            : '';
 
   const streamSwatch = pourColor ? PUZZLE_PALETTE[pourColor] : null;
+  const streamWidth = Math.min(11, 6 + Math.max(0, pourAmount - 1) * 1.6);
+  const streamOffsetX = pourDirection === 'left' ? 4 : -4;
   const surfaceY = Math.max(46, innerBottom - layers.length * layerHeight);
 
   const svgElement = (
@@ -142,19 +155,18 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
 
       {/* Pouring liquid stream & meniscus splash ripple into target bottle neck */}
       {isPourTarget && streamSwatch && !reducedMotion && (
-        <g>
+        <g key={`pour-${animationKey}`}>
           <g className="animate-pour-stream">
-            <rect
-              x="44.5"
-              y="-6"
-              width="7"
-              height={Math.max(46, innerBottom - layers.length * layerHeight)}
-              rx="3.5"
-              fill={streamSwatch.light}
+            <path
+              d={`M ${48 + streamOffsetX} -8 Q ${48 + streamOffsetX * 0.45} ${Math.max(14, surfaceY * 0.35)} 48 ${surfaceY}`}
+              fill="none"
+              stroke={streamSwatch.light}
+              strokeWidth={streamWidth}
+              strokeLinecap="round"
               opacity="0.92"
             />
-            <circle cx="43" cy={surfaceY - 7} r="2.2" fill={streamSwatch.light} opacity="0.85" />
-            <circle cx="53.5" cy={surfaceY - 5} r="1.8" fill={streamSwatch.light} opacity="0.8" />
+            <circle cx="42.5" cy={surfaceY - 7} r="2.2" fill={streamSwatch.light} opacity="0.86" />
+            <circle cx="53.5" cy={surfaceY - 5} r="1.8" fill={streamSwatch.light} opacity="0.82" />
           </g>
           <ellipse
             cx="48"
@@ -163,7 +175,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
             ry="4.2"
             fill="none"
             stroke={streamSwatch.light}
-            strokeWidth="2"
+            strokeWidth="2.1"
             className="animate-pour-ripple"
           />
         </g>
@@ -188,7 +200,14 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
             isPourTarget && isTopLayer && !reducedMotion ? 'animate-layer-fill' : '';
 
           return (
-            <g key={`${colorId}-${idx}`} className={fillRiseClass}>
+            <g
+              key={
+                isPourTarget && isTopLayer && !reducedMotion
+                  ? `${colorId}-${idx}-${animationKey}`
+                  : `${colorId}-${idx}`
+              }
+              className={fillRiseClass}
+            >
               {!useSharedGradients && (
                 <defs>
                   <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
@@ -255,12 +274,14 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         fill={`url(#${glassWallGradId})`}
         stroke={
           isSelected
-            ? 'rgba(125,211,252,0.92)'
-            : isCompleted
-              ? 'rgba(110,231,183,0.85)'
-              : 'rgba(255,255,255,0.44)'
+            ? 'rgba(125,211,252,0.95)'
+            : isValidTarget
+              ? 'rgba(125,211,252,0.78)'
+              : isCompleted
+                ? 'rgba(110,231,183,0.85)'
+                : 'rgba(255,255,255,0.44)'
         }
-        strokeWidth={isSelected || isCompleted ? '2.4' : '2'}
+        strokeWidth={isSelected || isCompleted || isValidTarget ? '2.4' : '2'}
       />
 
       {/* Flared glass lip */}
@@ -316,6 +337,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       data-testid={`water-bottle-${bottleIndex}`}
       data-container-index={bottleIndex}
       data-selected={isSelected ? 'true' : 'false'}
+      data-valid-target={isValidTarget ? 'true' : 'false'}
       data-completed={isCompleted ? 'true' : 'false'}
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[76px] sm:w-[94px]'
@@ -324,9 +346,20 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       } ${
         disabled
           ? 'cursor-default'
-          : 'cursor-pointer hover:bg-white/[0.06] active:scale-[0.97]'
+          : 'cursor-pointer hover:bg-white/[0.07] active:scale-[0.97]'
       }`}
     >
+      {isValidTarget && !isInvalidTarget && (
+        <span
+          className={`absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 w-5 h-5 rounded-full bg-sky-400/95 text-slate-950 shadow-md border border-sky-100/90 flex items-center justify-center pointer-events-none ${
+            reducedMotion ? '' : 'animate-valid-target-cue'
+          }`}
+          aria-hidden="true"
+          data-testid={`water-valid-target-cue-${bottleIndex}`}
+        >
+          <ChevronDown className="w-3.5 h-3.5 stroke-[3]" />
+        </span>
+      )}
       {hintRole && (
         <span
           className={`absolute -bottom-2.5 left-1/2 -translate-x-1/2 z-20 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shadow-md border whitespace-nowrap ${

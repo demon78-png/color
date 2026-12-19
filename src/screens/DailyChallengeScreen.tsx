@@ -30,6 +30,12 @@ import {
 import type { BoosterConsumeResult } from '../economy/boosterService';
 import { DAILY_CHALLENGE_COIN_REWARD } from '../economy/economyConfig';
 import {
+  formatExtraContainerAllowance,
+  getActionAvailabilityInfo,
+  getValidBallDestinationIndices,
+  getValidWaterDestinationIndices,
+} from '../game/shared/gameplayFeedback';
+import {
   addExtraTube,
   canAddExtraTube,
   createInitialBallSortState,
@@ -224,6 +230,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const invalidTimerRef = useRef<number | null>(null);
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
+  const purchaseInFlightRef = useRef<boolean>(false);
   const recordedWinRef = useRef<boolean>(false);
   const waterHintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
   const ballHintCacheRef = useRef<HintMoveCache<BallSortMove>>(new HintMoveCache(32));
@@ -816,40 +823,46 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
-    if (boosterId === 'undo' && (currentCompleted || currentHistoryLength === 0)) {
-      setPurchasePromptBooster(null);
-      return;
-    }
-    if (boosterId === 'hint' && (currentCompleted || !getCachedHintMove())) {
-      setPurchasePromptBooster(null);
-      setStatusNote('No valid moves remain — no coins spent.');
-      return;
-    }
-    if (
-      boosterId === 'extra_bottle' &&
-      (!isWater || !canAddExtraBottle(waterStateRef.current).allowed)
-    ) {
-      setPurchasePromptBooster(null);
-      return;
-    }
-    if (
-      boosterId === 'extra_tube' &&
-      (isWater || !canAddExtraTube(ballStateRef.current).allowed)
-    ) {
-      setPurchasePromptBooster(null);
-      return;
-    }
+    if (purchaseInFlightRef.current) return;
+    purchaseInFlightRef.current = true;
+    try {
+      if (boosterId === 'undo' && (currentCompleted || currentHistoryLength === 0)) {
+        setPurchasePromptBooster(null);
+        return;
+      }
+      if (boosterId === 'hint' && (currentCompleted || !getCachedHintMove())) {
+        setPurchasePromptBooster(null);
+        setStatusNote('No valid moves remain — no coins spent.');
+        return;
+      }
+      if (
+        boosterId === 'extra_bottle' &&
+        (!isWater || !canAddExtraBottle(waterStateRef.current).allowed)
+      ) {
+        setPurchasePromptBooster(null);
+        return;
+      }
+      if (
+        boosterId === 'extra_tube' &&
+        (isWater || !canAddExtraTube(ballStateRef.current).allowed)
+      ) {
+        setPurchasePromptBooster(null);
+        return;
+      }
 
-    const res = onBuyAndUseBooster(boosterId);
-    if (!res.ok) {
-      setStatusNote(res.error ?? 'Could not purchase booster.');
-      return;
-    }
+      const res = onBuyAndUseBooster(boosterId);
+      if (!res.ok) {
+        setStatusNote(res.error ?? 'Could not purchase booster.');
+        return;
+      }
 
-    setPurchasePromptBooster(null);
-    if (boosterId === 'undo') applyUndoAction(false);
-    else if (boosterId === 'hint') applyHintAction(false);
-    else applyExtraContainerAction(false);
+      setPurchasePromptBooster(null);
+      if (boosterId === 'undo') applyUndoAction(false);
+      else if (boosterId === 'hint') applyHintAction(false);
+      else applyExtraContainerAction(false);
+    } finally {
+      purchaseInFlightRef.current = false;
+    }
   };
 
   const handleRequestRestartRef = useRef<() => void>(() => {});
@@ -1012,14 +1025,31 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const canExtraContainer = isWater
     ? canAddExtraBottle(waterState).allowed
     : canAddExtraTube(ballState).allowed;
-  const dockDisabledActions = useMemo(
-    () => ({
-      undo: currentHistoryLength === 0 || currentCompleted,
-      restart: currentMoves === 0 && extraContainersUsed === 0 && !currentCompleted,
-      hint: currentCompleted,
-      extra_container: !canExtraContainer,
-    }),
-    [canExtraContainer, currentCompleted, currentHistoryLength, currentMoves, extraContainersUsed],
+  const dailyActionAvailability = useMemo(
+    () =>
+      getActionAvailabilityInfo({
+        mode: dailyDef.mode,
+        isPlayableBoard: true,
+        isCompleted: currentCompleted,
+        historyLength: currentHistoryLength,
+        moves: currentMoves,
+        extraContainersAdded: extraContainersUsed,
+        maxExtraContainers: isWater
+          ? MAX_EXTRA_BOTTLES_PER_RUN
+          : MAX_EXTRA_TUBES_PER_RUN,
+        canAddExtra: canExtraContainer,
+        hasValidMoves,
+      }),
+    [
+      canExtraContainer,
+      currentCompleted,
+      currentHistoryLength,
+      currentMoves,
+      dailyDef.mode,
+      extraContainersUsed,
+      hasValidMoves,
+      isWater,
+    ],
   );
 
   return (
@@ -1232,13 +1262,27 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               capacity={waterState.capacity}
               showColorSymbols={profile.settings.colorblindLabels}
               selectedIndex={waterState.selectedBottleIndex}
+              validTargetIndices={
+                !waterState.isCompleted
+                  ? getValidWaterDestinationIndices(
+                      waterState.bottles,
+                      waterState.selectedBottleIndex,
+                      waterState.capacity,
+                    )
+                  : []
+              }
               completedIndices={waterCompletedIndices}
               justCompletedIndex={justCompletedIndex}
               pouringMove={pouringMove}
               invalidBottleIndex={invalidContainerIndex}
               hintMove={hintMove}
               reducedMotion={reducedMotion}
-              disabled={waterState.isCompleted || paused}
+              disabled={
+                waterState.isCompleted ||
+                paused ||
+                restartConfirmOpen ||
+                purchasePromptBooster !== null
+              }
               onBottleTap={handleBottleTap}
             />
           ) : (
@@ -1247,13 +1291,27 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               capacity={ballState.capacity}
               showColorSymbols={profile.settings.colorblindLabels}
               selectedIndex={ballState.selectedTubeIndex}
+              validTargetIndices={
+                !ballState.isCompleted
+                  ? getValidBallDestinationIndices(
+                      ballState.tubes,
+                      ballState.selectedTubeIndex,
+                      ballState.capacity,
+                    )
+                  : []
+              }
               completedIndices={ballCompletedIndices}
               justCompletedIndex={justCompletedIndex}
               movedToIndex={movedToIndex}
               invalidTubeIndex={invalidContainerIndex}
               hintMove={hintMove}
               reducedMotion={reducedMotion}
-              disabled={ballState.isCompleted || paused}
+              disabled={
+                ballState.isCompleted ||
+                paused ||
+                restartConfirmOpen ||
+                purchasePromptBooster !== null
+              }
               onTubeTap={handleTubeTap}
             />
           )}
@@ -1292,7 +1350,14 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         mode={dailyDef.mode}
         onActionSelect={handleActionSelect}
         boosterCounts={profile.boosters}
-        disabledActions={dockDisabledActions}
+        disabledActions={dailyActionAvailability.disabledActions}
+        disabledReasons={dailyActionAvailability.disabledReasons}
+        hintActive={hintMove !== null}
+        extraAllowanceLabel={formatExtraContainerAllowance(
+          dailyDef.mode,
+          extraContainersUsed,
+          isWater ? MAX_EXTRA_BOTTLES_PER_RUN : MAX_EXTRA_TUBES_PER_RUN,
+        )}
       />
 
       <ModalDialog

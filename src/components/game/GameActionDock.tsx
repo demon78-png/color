@@ -11,16 +11,22 @@ interface GameActionDockProps {
   mode: GameMode;
   onActionSelect: (action: GameActionType) => void;
   disabledActions?: Partial<Record<GameActionType, boolean>>;
+  disabledReasons?: Partial<Record<GameActionType, string>>;
   hiddenActions?: GameActionType[];
   boosterCounts?: BoosterInventory;
+  hintActive?: boolean;
+  extraAllowanceLabel?: string;
 }
 
 export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
   mode,
   onActionSelect,
   disabledActions,
+  disabledReasons,
   hiddenActions,
   boosterCounts,
+  hintActive = false,
+  extraAllowanceLabel,
 }) => {
   const extraBoosterId: BoosterId = mode === 'water' ? 'extra_bottle' : 'extra_tube';
   const extraLabel = mode === 'water' ? 'Extra Bottle' : 'Extra Tube';
@@ -56,32 +62,49 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
       <div className={`glass-panel rounded-3xl p-1.5 sm:p-2 grid ${gridColsClass} gap-1.5 sm:gap-2`}>
         {actions.map((action) => {
           const isDisabled = Boolean(disabledActions?.[action.id]);
+          const disabledReason = isDisabled ? disabledReasons?.[action.id] : undefined;
+          const isHintHighlighted = action.id === 'hint' && hintActive && !isDisabled;
           const ownedCount =
             action.boosterId && boosterCounts ? boosterCounts[action.boosterId] : null;
           const coinPrice = action.boosterId ? BOOSTER_PRICES[action.boosterId] : null;
 
-          const ariaLabel =
+          const baseAriaLabel =
             ownedCount !== null && coinPrice !== null
               ? ownedCount > 0
                 ? `${action.label} (${ownedCount} owned)`
                 : `${action.label} (Buy for ${coinPrice} coins)`
               : `${action.label} (Free)`;
 
+          const ariaLabel = disabledReason
+            ? `${baseAriaLabel} — unavailable: ${disabledReason}`
+            : action.id === 'extra_container' && extraAllowanceLabel
+              ? `${baseAriaLabel}, ${extraAllowanceLabel}`
+              : baseAriaLabel;
+
+          const titleText = disabledReason
+            ? disabledReason
+            : action.id === 'extra_container' && extraAllowanceLabel
+              ? extraAllowanceLabel
+              : undefined;
+
           return (
             <button
               key={action.id}
               type="button"
               disabled={isDisabled}
+              title={titleText}
               onClick={() => {
                 soundService.play('tap');
                 onActionSelect(action.id);
               }}
               aria-label={ariaLabel}
               data-testid={`action-${action.id}`}
-              className={`relative flex flex-col items-center justify-end gap-1 sm:gap-1.5 min-h-[68px] sm:min-h-[66px] px-1 sm:px-2 pt-6 pb-2 rounded-2xl border transition-[transform,background-color,border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 touch-manipulation ${
+              className={`relative flex flex-col items-center justify-start gap-0.5 sm:gap-1 min-h-[78px] sm:min-h-[76px] px-1 sm:px-2 pt-5 pb-1.5 rounded-2xl border transition-[transform,background-color,border-color,opacity,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 touch-manipulation ${
                 isDisabled
-                  ? 'bg-white/[0.03] border-white/[0.06] text-slate-500 cursor-not-allowed opacity-55'
-                  : 'bg-white/6 hover:bg-white/13 text-slate-100 border-white/12 active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  ? 'bg-white/[0.03] border-white/[0.06] text-slate-300/65 cursor-not-allowed opacity-75'
+                  : isHintHighlighted
+                    ? 'bg-amber-400/16 hover:bg-amber-400/22 text-amber-100 border-amber-300/50 shadow-[0_0_16px_rgba(251,191,36,0.22)] cursor-pointer active:scale-[0.97]'
+                    : 'bg-white/6 hover:bg-white/13 text-slate-100 border-white/12 active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
               {ownedCount !== null && ownedCount > 0 && (
@@ -103,11 +126,26 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
                   {coinPrice}
                 </span>
               )}
-              <span className={isDisabled ? 'text-slate-500' : accentIconClass}>
+              <span
+                className={
+                  isDisabled
+                    ? 'text-slate-400/75 mt-0.5'
+                    : isHintHighlighted
+                      ? 'text-amber-300 mt-0.5'
+                      : `${accentIconClass} mt-0.5`
+                }
+              >
                 {action.icon}
               </span>
               <span className="text-[11px] sm:text-xs font-medium tracking-tight whitespace-nowrap">
                 {action.label}
+              </span>
+              <span
+                className="min-h-[12px] text-[9.5px] leading-tight text-slate-300/70 text-center max-w-full whitespace-nowrap px-0.5"
+                aria-hidden="true"
+                data-testid={disabledReason ? `reason-${action.id}` : undefined}
+              >
+                {disabledReason ?? '\u00A0'}
               </span>
             </button>
           );

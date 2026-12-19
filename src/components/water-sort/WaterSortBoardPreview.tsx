@@ -8,6 +8,8 @@ export interface ActivePourAnimation {
   fromIndex: number;
   toIndex: number;
   color: PuzzleColorId;
+  amount?: number;
+  animationKey?: number;
 }
 
 interface WaterSortBoardPreviewProps {
@@ -15,6 +17,7 @@ interface WaterSortBoardPreviewProps {
   capacity: number;
   showColorSymbols: boolean;
   selectedIndex?: number | null;
+  validTargetIndices?: number[];
   completedIndices?: boolean[];
   justCompletedIndex?: number | null;
   pouringMove?: ActivePourAnimation | null;
@@ -30,6 +33,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
   capacity,
   showColorSymbols,
   selectedIndex = null,
+  validTargetIndices,
   completedIndices,
   justCompletedIndex = null,
   pouringMove = null,
@@ -100,11 +104,18 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             interactive={isInteractive}
             disabled={disabled}
             isSelected={selectedIndex === idx}
+            isValidTarget={Boolean(
+              selectedIndex !== null &&
+                !disabled &&
+                validTargetIndices?.includes(idx),
+            )}
             isCompleted={Boolean(completedIndices?.[idx])}
             justCompleted={justCompletedIndex === idx}
             isPourSource={pouringMove?.fromIndex === idx}
             isPourTarget={pouringMove?.toIndex === idx}
             pourDirection={pourDirection}
+            pourAmount={pouringMove?.toIndex === idx ? (pouringMove.amount ?? 1) : 1}
+            animationKey={pouringMove?.toIndex === idx ? (pouringMove.animationKey ?? 0) : 0}
             pourColor={pouringMove?.toIndex === idx ? pouringMove.color : null}
             isInvalidTarget={invalidBottleIndex === idx}
             isHinted={hintRole !== null}

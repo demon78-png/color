@@ -65,18 +65,6 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
             <Trophy className="w-7 h-7 text-amber-300" />
           </div>
 
-        {starsEarned < 3 && (
-          <div
-            data-testid="ball-victory-three-star-tip"
-            className="rounded-2xl bg-amber-400/10 border border-amber-300/25 px-3.5 py-2.5 text-xs text-amber-100/95 leading-relaxed"
-          >
-            Finish in <strong className="font-semibold text-white">≤ {parMoves}</strong> moves (
-            {Math.max(1, movesUsed - parMoves)} fewer move
-            {Math.max(1, movesUsed - parMoves) === 1 ? '' : 's'}) to earn{' '}
-            <strong className="font-semibold text-amber-200">3★</strong> and maximize star coins.
-          </div>
-        )}
-
           <div
             className="flex items-center gap-2.5"
             aria-label={`${starsEarned} out of 3 stars earned`}

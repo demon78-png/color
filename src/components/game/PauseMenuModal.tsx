@@ -8,6 +8,9 @@ interface PauseMenuModalProps {
   open: boolean;
   mode: GameMode;
   levelNumber: number;
+  movesCount?: number;
+  parMoves?: number;
+  extraUsed?: number;
   onResume: () => void;
   onRestartPreview: () => void;
   onOpenLevelSelect: () => void;
@@ -20,6 +23,9 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   open,
   mode,
   levelNumber,
+  movesCount,
+  parMoves,
+  extraUsed = 0,
   onResume,
   onRestartPreview,
   onOpenLevelSelect,
@@ -28,6 +34,8 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   onReturnMainMenu,
 }) => {
   const modeLabel = mode === 'water' ? 'Water Sort' : 'Ball Sort';
+  const extraWord = mode === 'water' ? 'bottle' : 'tube';
+  const showSnapshot = typeof movesCount === 'number' || typeof parMoves === 'number';
 
   return (
     <ModalDialog
@@ -37,6 +45,36 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
       onClose={onResume}
     >
       <div className="space-y-2.5">
+        {showSnapshot && (
+          <div
+            className="grid grid-cols-3 gap-2 text-center pb-1.5"
+            data-testid="pause-run-snapshot"
+          >
+            <div className="glass-panel-subtle rounded-2xl py-2 px-2">
+              <div className="text-[10.5px] text-slate-300/75">Moves</div>
+              <div className="font-mono-num text-sm font-bold text-white mt-0.5">
+                {movesCount ?? 0}
+              </div>
+            </div>
+            <div className="glass-panel-subtle rounded-2xl py-2 px-2">
+              <div className="text-[10.5px] text-slate-300/75">Par</div>
+              <div
+                className={`font-mono-num text-sm font-bold mt-0.5 ${
+                  mode === 'water' ? 'text-sky-300' : 'text-purple-300'
+                }`}
+              >
+                {parMoves ?? '—'}
+              </div>
+            </div>
+            <div className="glass-panel-subtle rounded-2xl py-2 px-2">
+              <div className="text-[10.5px] text-slate-300/75">Extra {extraWord}s</div>
+              <div className="font-mono-num text-sm font-bold text-emerald-300 mt-0.5">
+                {extraUsed}
+              </div>
+            </div>
+          </div>
+        )}
+
         <GameButton variant="primary" fullWidth onClick={onResume}>
           <Play className="w-4 h-4" />
           Resume
