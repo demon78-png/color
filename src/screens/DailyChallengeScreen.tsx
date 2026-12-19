@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Calendar,
+  AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Coins,
-  Flame,
   Info,
+  LayoutDashboard,
   Maximize2,
   Minimize2,
   Pause,
@@ -13,9 +14,11 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { soundService } from '../audio/soundService';
 import { BallSortBoardPreview } from '../components/ball-sort/BallSortBoardPreview';
+import { DailyChallengeDashboard } from '../components/daily/DailyChallengeDashboard';
 import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
 import { CoinDisplay } from '../components/shared/CoinDisplay';
@@ -23,6 +26,7 @@ import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
 import { hasOpenModal } from '../components/shared/modalFocus';
+import { ProgressBar } from '../components/shared/ProgressBar';
 import {
   WaterSortBoardPreview,
   type ActivePourAnimation,
@@ -84,6 +88,7 @@ import {
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
 import type { BuyAndUseBoosterResult } from '../hooks/useGameSave';
 import {
+  getDailyChallengeBoardProgress,
   getDailyChallengeDefinition,
   getDailyChallengeStatus,
   getMsUntilNextLocalMidnight,
@@ -117,6 +122,7 @@ interface DailyChallengeScreenProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onPauseStateChange?: (paused: boolean) => void;
+  saveConflictDetected?: boolean;
 }
 
 const DAILY_RUN_SYNTHETIC_LEVEL = 1;
@@ -133,6 +139,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   isFullscreen = false,
   onToggleFullscreen,
   onPauseStateChange,
+  saveConflictDetected = false,
 }) => {
   const [activeDateKey, setActiveDateKey] = useState<string>(() => getLocalDateKey());
   const dailyDef = useMemo(
@@ -206,6 +213,10 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const [waterState, setWaterState] = useState<WaterSortState>(initialWaterState);
   const [ballState, setBallState] = useState<BallSortState>(initialBallState);
 
+  const [viewMode, setViewMode] = useState<'dashboard' | 'playing'>('dashboard');
+  const [msUntilMidnight, setMsUntilMidnight] = useState<number>(() =>
+    getMsUntilNextLocalMidnight(),
+  );
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   const [purchasePromptBooster, setPurchasePromptBooster] = useState<BoosterId | null>(null);
@@ -214,12 +225,12 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     useState<DailyChallengeCompletionOutcome | null>(null);
 
   const [statusNote, setStatusNote] = useState<string>(() => {
+    if (challengeStatus.completedToday) {
+      return `Today's +${DAILY_CHALLENGE_COIN_REWARD} coin reward is claimed — replay anytime for practice.`;
+    }
     const activeMoves = isWater ? initialWaterState.moves : initialBallState.moves;
     if (restoredFromRun) {
       return `Resumed Daily Challenge (${dailyDef.dateKey}) at ${activeMoves} move${activeMoves === 1 ? '' : 's'}.`;
-    }
-    if (challengeStatus.completedToday) {
-      return `Today's +${DAILY_CHALLENGE_COIN_REWARD} coin reward is claimed — replay anytime for practice.`;
     }
     return isWater
       ? `Solve today's Water Sort challenge to earn +${DAILY_CHALLENGE_COIN_REWARD} coins.`
@@ -370,8 +381,17 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   );
 
   useEffect(() => {
+    let countdownTimer: number | null = null;
+    const scheduleTick = () => {
+      const remaining = getMsUntilNextLocalMidnight();
+      setMsUntilMidnight(remaining);
+      const nextInterval = remaining <= 60_000 ? 1_000 : 30_000;
+      countdownTimer = window.setTimeout(scheduleTick, nextInterval);
+    };
+
     const checkDateRollover = () => {
       const liveDateKey = getLocalDateKey();
+      setMsUntilMidnight(getMsUntilNextLocalMidnight());
       if (liveDateKey !== activeDateKeyRef.current) {
         rolloverToDateKey(liveDateKey);
       }
@@ -379,6 +399,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
     const delayMs = Math.min(getMsUntilNextLocalMidnight() + 50, 2_147_483_647);
     const midnightTimer = window.setTimeout(checkDateRollover, delayMs);
+    scheduleTick();
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -391,14 +412,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
     return () => {
       window.clearTimeout(midnightTimer);
+      if (countdownTimer !== null) window.clearTimeout(countdownTimer);
       window.removeEventListener('focus', checkDateRollover);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [activeDateKey, rolloverToDateKey]);
 
   useEffect(() => {
-    onPauseStateChange?.(paused);
-  }, [paused, onPauseStateChange]);
+    onPauseStateChange?.(paused && viewMode === 'playing');
+  }, [paused, onPauseStateChange, viewMode]);
 
   useEffect(() => {
     if (isWater) {
@@ -453,6 +475,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
   const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
     active:
+      viewMode === 'playing' &&
       !paused &&
       !restartConfirmOpen &&
       purchasePromptBooster === null &&
@@ -460,6 +483,23 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       !currentCompleted,
     onFlushPlayTime: onRecordPlayTime,
   });
+
+  const boardProgress = useMemo(
+    () =>
+      getDailyChallengeBoardProgress(
+        dailyDef.mode,
+        isWater ? waterState.bottles : ballState.tubes,
+        isWater ? waterState.capacity : ballState.capacity,
+      ),
+    [
+      ballState.capacity,
+      ballState.tubes,
+      dailyDef.mode,
+      isWater,
+      waterState.bottles,
+      waterState.capacity,
+    ],
+  );
 
   const waterCompletedIndices = useMemo(
     () =>
@@ -519,10 +559,29 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       const liveTodayKey = getLocalDateKey();
       const outcome = onCompleteDailyChallenge(dailyDef.dateKey, movesUsed);
       if (!outcome.ok) {
-        rolloverToDateKey(
-          liveTodayKey,
-          outcome.error ??
-            `Daily Challenge rolled over to ${liveTodayKey} at local midnight — loaded today's puzzle.`,
+        if (liveTodayKey !== dailyDef.dateKey || outcome.errorCode === 'expired') {
+          rolloverToDateKey(
+            liveTodayKey,
+            outcome.error ??
+              `Daily Challenge rolled over to ${liveTodayKey} at local midnight — loaded today's puzzle.`,
+          );
+          return;
+        }
+        // Clock rollback or multi-tab conflict: preserve board and surface clear notice
+        flushPlayTime();
+        setVictoryOutcome(outcome);
+        setStatusNote(
+          outcome.error ?? 'Reward could not be saved right now. Please check Settings.',
+        );
+        soundService.pulseHaptic('error');
+        if (victoryTimerRef.current !== null) {
+          window.clearTimeout(victoryTimerRef.current);
+        }
+        victoryTimerRef.current = window.setTimeout(
+          () => {
+            setVictoryOpen(true);
+          },
+          reducedMotion ? 20 : (delayMs ?? 240),
         );
         return;
       }
@@ -533,7 +592,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       setVictoryOutcome(outcome);
       setStatusNote(
         outcome.coinsAwarded > 0
-          ? `Daily Challenge complete in ${movesUsed} moves! +${outcome.coinsAwarded} coins earned.`
+          ? `Daily Challenge complete in ${movesUsed} moves! +${outcome.coinsAwarded} coins & +${outcome.xpAwarded ?? challengeStatus.xpReward} XP earned.`
           : `Daily Challenge solved in ${movesUsed} moves (daily reward already claimed).`,
       );
       soundService.pulseHaptic('success');
@@ -549,6 +608,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       );
     },
     [
+      challengeStatus.xpReward,
       dailyDef.dateKey,
       flushPlayTime,
       onCompleteDailyChallenge,
@@ -1026,6 +1086,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (viewMode !== 'playing') return;
       const hasBlockingModal =
         victoryOpen || restartConfirmOpen || purchasePromptBooster !== null;
       const activeEl = document.activeElement;
@@ -1094,6 +1155,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     };
 
     const onRequestPause = () => {
+      if (viewMode !== 'playing') return;
       const hasBlockingModal =
         victoryOpen || restartConfirmOpen || purchasePromptBooster !== null || hasOpenModal();
       if (!paused && !hasBlockingModal) {
@@ -1115,6 +1177,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     purchasePromptBooster,
     restartConfirmOpen,
     victoryOpen,
+    viewMode,
   ]);
 
   const starPace = getLiveStarPace(currentMoves, dailyDef.parMoves);
@@ -1148,21 +1211,60 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     ],
   );
 
+  const hasActiveRun = !currentCompleted && (currentMoves > 0 || extraContainersUsed > 0);
+  const handleStartOrContinue = useCallback(() => {
+    soundService.play('tap');
+    if (challengeStatus.completedToday && currentCompleted) {
+      executeRestart();
+    }
+    setViewMode('playing');
+  }, [challengeStatus.completedToday, currentCompleted, executeRestart]);
+
   return (
     <div className="flex-1 flex flex-col justify-between">
       <header className="w-full max-w-5xl mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-1.5 flex items-center justify-between gap-1.5 sm:gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => {
-              soundService.play('tap');
-              setPaused(true);
-            }}
-            aria-label="Open pause menu"
-            className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
-          >
-            <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
+          {viewMode === 'dashboard' ? (
+            <button
+              type="button"
+              onClick={() => {
+                soundService.play('tap');
+                onBack();
+              }}
+              aria-label="Back to main menu"
+              className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
+            >
+              <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundService.play('tap');
+                  setPaused(true);
+                }}
+                aria-label="Open pause menu"
+                className="inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
+              >
+                <Pause className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundService.play('tap');
+                  flushPlayTime();
+                  setViewMode('dashboard');
+                }}
+                aria-label="Open Daily Challenge overview"
+                data-testid="daily-overview-btn"
+                className="inline-flex items-center justify-center w-10 h-10 sm:w-auto sm:px-3 sm:gap-1.5 rounded-2xl glass-panel-subtle hover:bg-white/15 text-slate-200 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer shrink-0 touch-manipulation"
+              >
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Overview</span>
+              </button>
+            </>
+          )}
 
           <div className="min-w-0 overflow-hidden">
             <div className="flex items-center gap-1 text-[9.5px] sm:text-xs text-slate-300/85 whitespace-nowrap min-w-0">
@@ -1229,68 +1331,80 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             </button>
           )}
 
-          <div
-            className="min-h-[40px] px-2 sm:px-3.5 py-1.5 rounded-2xl glass-panel-subtle flex items-center gap-1 sm:gap-2"
-            aria-label={`Moves: ${currentMoves}`}
-          >
-            <span className="text-[10px] sm:text-xs text-slate-300/80">Moves</span>
-            <span className="font-mono-num text-xs sm:text-base font-semibold text-white">
-              {currentMoves}
-            </span>
-          </div>
+          {viewMode === 'playing' && (
+            <div
+              className="min-h-[40px] px-2 sm:px-3.5 py-1.5 rounded-2xl glass-panel-subtle flex items-center gap-1 sm:gap-2"
+              aria-label={`Moves: ${currentMoves}`}
+            >
+              <span className="text-[10px] sm:text-xs text-slate-300/80">Moves</span>
+              <span className="font-mono-num text-xs sm:text-base font-semibold text-white">
+                {currentMoves}
+              </span>
+            </div>
+          )}
 
           <CoinDisplay coins={profile.coinBalance} className="!px-2 sm:!px-3.5 !gap-1 sm:!gap-2" />
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-2 sm:gap-3.5 py-1 sm:py-2 animate-screen-enter">
-        {/* Streak + 7-Day Calendar Ribbon */}
-        <GlassPanel subtle className="w-full max-w-3xl px-3 sm:px-5 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
-            <div className="flex items-center gap-1.5 text-slate-200">
-              <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
-              <span className="font-semibold">
-                {challengeStatus.completedToday
-                  ? "Today's Challenge Completed"
-                  : `Today's Reward: +${DAILY_CHALLENGE_COIN_REWARD} Coins`}
+      {viewMode === 'dashboard' ? (
+        <DailyChallengeDashboard
+          dailyDef={dailyDef}
+          status={challengeStatus}
+          boardProgress={boardProgress}
+          activeMoves={currentMoves}
+          hasActiveRun={hasActiveRun}
+          msUntilMidnight={msUntilMidnight}
+          saveConflictDetected={saveConflictDetected}
+          statusNote={statusNote}
+          onStartOrContinue={handleStartOrContinue}
+          onRequestRestart={hasActiveRun ? handleRequestRestart : undefined}
+          onOpenSettings={onOpenSettings}
+          onBack={onBack}
+        />
+      ) : (
+      <>
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 flex flex-col items-center justify-center gap-2 sm:gap-3 py-1 sm:py-2 animate-screen-enter">
+        {/* Live Challenge Objectives & Progress Bar */}
+        <GlassPanel
+          subtle
+          className="w-full max-w-3xl px-3.5 sm:px-5 py-2 sm:py-2.5 space-y-1.5"
+          data-testid="daily-play-progress"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+            <span className="font-semibold text-white font-mono-num">
+              Sorted {boardProgress.completedContainers} / {boardProgress.totalColorContainers}
+              <span className="text-slate-400 font-normal ml-1.5">
+                ({boardProgress.percentComplete}%)
               </span>
-            </div>
-            <div className="flex items-center gap-2.5 font-mono-num text-amber-200">
-              <span className="inline-flex items-center gap-1" data-testid="daily-streak-count">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
-                {challengeStatus.streakCount}d Streak
+            </span>
+            <div className="flex flex-wrap items-center gap-2.5 font-mono-num">
+              <span className={isWater ? 'text-sky-200' : 'text-purple-200'}>
+                {starPace.label}
               </span>
-              <span className="text-slate-300/80">
-                Best {challengeStatus.bestStreak}d
-              </span>
-              <span className="text-slate-300/80">
-                Total {challengeStatus.totalCompleted}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 sm:gap-2" data-testid="daily-calendar-strip">
-            {challengeStatus.recentDays.map((day) => (
-              <div
-                key={day.dateKey}
-                className={`rounded-xl py-1 px-1 flex flex-col items-center justify-center border text-center ${
-                  day.completed
-                    ? 'bg-emerald-500/18 border-emerald-400/40 text-emerald-100'
-                    : day.isToday
-                      ? 'bg-amber-500/15 border-amber-300/45 text-amber-100'
-                      : 'bg-white/[0.03] border-white/[0.08] text-slate-300/80'
-                }`}
+              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span
+                className={
+                  challengeStatus.completedToday ? 'text-emerald-300' : 'text-amber-200'
+                }
               >
-                <span className="text-[9.5px] leading-none">{day.weekdayShort}</span>
-                <span className="font-mono-num text-[11px] sm:text-xs font-bold mt-0.5">
-                  {day.dayOfMonth}
-                </span>
-                <span className="text-[8.5px] leading-none mt-0.5 text-slate-300/85">
-                  {day.completed ? 'Done' : day.mode === 'water' ? 'W' : 'B'}
-                </span>
-              </div>
-            ))}
+                {challengeStatus.completedToday
+                  ? 'Practice Replay (Claimed)'
+                  : `+${DAILY_CHALLENGE_COIN_REWARD} · +${challengeStatus.xpReward} XP`}
+              </span>
+            </div>
           </div>
+          <ProgressBar
+            value={boardProgress.completedContainers}
+            max={boardProgress.totalColorContainers}
+            label="Daily challenge sorting progress"
+            size="xs"
+            barClassName={
+              isWater
+                ? 'bg-gradient-to-r from-sky-400 to-cyan-300'
+                : 'bg-gradient-to-r from-purple-400 to-indigo-300'
+            }
+          />
         </GlassPanel>
 
         <GlassPanel
@@ -1459,6 +1573,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           isWater ? MAX_EXTRA_BOTTLES_PER_RUN : MAX_EXTRA_TUBES_PER_RUN,
         )}
       />
+      </>
+      )}
 
       <ModalDialog
         open={paused}
@@ -1493,6 +1609,17 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             }}
           >
             Settings &amp; Audio
+          </GameButton>
+          <GameButton
+            variant="secondary"
+            fullWidth
+            onClick={() => {
+              setPaused(false);
+              flushPlayTime();
+              setViewMode('dashboard');
+            }}
+          >
+            Daily Challenge Overview
           </GameButton>
           <GameButton
             variant="ghost"
@@ -1552,13 +1679,21 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
       <ModalDialog
         open={victoryOpen}
-        title="Daily Challenge Solved!"
+        title={victoryOutcome && !victoryOutcome.ok ? 'Puzzle Solved (Sync Needed)' : 'Daily Challenge Solved!'}
         subtitle={`${dailyDef.dateKey} · ${isWater ? 'Water Sort' : 'Ball Sort'}`}
         onClose={() => setVictoryOpen(false)}
       >
         <div className="space-y-4 text-center" data-testid="daily-victory-modal">
-          <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/35 flex items-center justify-center">
-            {victoryOutcome && victoryOutcome.coinsAwarded > 0 ? (
+          <div
+            className={`mx-auto w-14 h-14 rounded-2xl border flex items-center justify-center ${
+              victoryOutcome && !victoryOutcome.ok
+                ? 'bg-amber-500/20 border-amber-400/35'
+                : 'bg-emerald-500/20 border-emerald-400/35'
+            }`}
+          >
+            {victoryOutcome && !victoryOutcome.ok ? (
+              <AlertTriangle className="w-7 h-7 text-amber-300" />
+            ) : victoryOutcome && victoryOutcome.coinsAwarded > 0 ? (
               <Sparkles className="w-7 h-7 text-amber-300" />
             ) : (
               <CheckCircle2 className="w-7 h-7 text-emerald-300" />
@@ -1591,19 +1726,33 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </div>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            {victoryOutcome?.alreadyClaimedToday
-              ? "Today's +50 coin reward was already claimed earlier. Come back tomorrow for the next puzzle!"
-              : 'Your daily streak and coin balance have been saved locally.'}
+            {victoryOutcome && !victoryOutcome.ok
+              ? victoryOutcome.error
+              : victoryOutcome?.alreadyClaimedToday
+                ? "Today's reward was already claimed earlier. Come back tomorrow for the next puzzle!"
+                : 'Your daily streak, coins, and profile XP have been saved locally.'}
           </p>
 
-          {(victoryOutcome?.xpAwarded ?? 0) > 0 && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-indigo-400/15 border border-indigo-300/30 text-indigo-100 text-xs font-semibold font-mono-num">
-              +{victoryOutcome?.xpAwarded} XP
-              {victoryOutcome?.leveledUp && victoryOutcome?.currentLevel
-                ? ` · Level Up → Lv. ${victoryOutcome.currentLevel}!`
-                : ''}
-            </div>
-          )}
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-semibold font-mono-num ${
+              (victoryOutcome?.xpAwarded ?? 0) > 0
+                ? 'bg-indigo-400/15 border-indigo-300/30 text-indigo-100'
+                : 'bg-white/[0.06] border-white/12 text-slate-300'
+            }`}
+            data-testid="daily-victory-xp"
+          >
+            <Zap className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+            {(victoryOutcome?.xpAwarded ?? 0) > 0 ? (
+              <>
+                +{victoryOutcome?.xpAwarded} XP
+                {victoryOutcome?.leveledUp && victoryOutcome?.currentLevel
+                  ? ` · Level Up → Lv. ${victoryOutcome.currentLevel}!`
+                  : ''}
+              </>
+            ) : (
+              '0 XP · No duplicate reward'
+            )}
+          </div>
 
           {victoryOutcome && victoryOutcome.newlyUnlockedAchievements.length > 0 && (
             <div className="glass-panel-subtle rounded-2xl p-3 border-amber-400/30 bg-amber-500/10 text-left space-y-1">
@@ -1621,7 +1770,33 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          {victoryOutcome?.errorCode === 'save_conflict' && (
+            <GameButton
+              variant="secondary"
+              fullWidth
+              className="text-sm"
+              onClick={() => {
+                setVictoryOpen(false);
+                onOpenSettings();
+              }}
+            >
+              Open Settings to Sync
+            </GameButton>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <GameButton
+              variant="secondary"
+              fullWidth
+              className="px-3 text-sm"
+              onClick={() => {
+                setVictoryOpen(false);
+                setViewMode('dashboard');
+              }}
+            >
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span>Overview</span>
+            </GameButton>
             <GameButton
               variant="secondary"
               fullWidth
@@ -1629,7 +1804,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               onClick={executeRestart}
             >
               <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>Replay Today</span>
+              <span>Replay</span>
             </GameButton>
             <GameButton
               variant={isWater ? 'cyan' : 'violet'}
@@ -1640,7 +1815,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
                 onBack();
               }}
             >
-              <span>Main Menu</span>
+              <span>Menu</span>
             </GameButton>
           </div>
         </div>

@@ -1,18 +1,25 @@
-import type { AchievementDefinition } from '../achievements/achievementDefinitions';
+import {
+  ACHIEVEMENT_DEFINITIONS,
+  type AchievementDefinition,
+} from '../achievements/achievementDefinitions';
 import {
   createInitialDailyChallengeState,
   DAILY_CHALLENGE_COIN_REWARD,
 } from '../economy/economyConfig';
 import { awardCoins, hasProcessedRewardKey } from '../economy/economyService';
+import { isTubeCompleted } from '../game/ball-sort/ballSortEngine';
 import { generateValidatedBallSortLevel } from '../game/level-generation/ballSortGenerator';
 import { validateGeneratedLevelConfiguration } from '../game/level-generation/levelValidator';
 import { createSeededRng, hashSeedToUint32 } from '../game/level-generation/seededRandom';
 import { verifyPuzzleSolvability } from '../game/level-generation/solvabilitySolver';
 import { generateValidatedWaterSortLevel } from '../game/level-generation/waterSortGenerator';
+import { isBottleCompleted } from '../game/water-sort/waterSortEngine';
 import { getSeededLevelDefinition } from '../progression/levelCatalog';
 import {
+  getAchievementXpReward,
   getPlayerLevelProgress,
   syncProfileXpProgression,
+  XP_REWARDS,
 } from '../profile/playerProgressionService';
 import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { payoutUnlockedAchievements } from '../systems/profileManager';
@@ -43,6 +50,46 @@ export interface DailyChallengeBoardDefinition {
   containers: PuzzleColorId[][];
 }
 
+export type DailyChallengeStreakState =
+  | 'completed_today'
+  | 'active_at_risk'
+  | 'reset_after_gap'
+  | 'fresh'
+  | 'clock_mismatch';
+
+export type DailyChallengeErrorCode =
+  | 'invalid_date'
+  | 'expired'
+  | 'future_date'
+  | 'clock_rollback'
+  | 'save_conflict';
+
+export interface DailyChallengeUpcomingDay {
+  dateKey: string;
+  weekdayShort: string;
+  dayOfMonth: number;
+  mode: GameMode;
+  daysAhead: number;
+}
+
+export interface DailyChallengeStreakAchievementStatus {
+  id: string;
+  title: string;
+  unlocked: boolean;
+  progress: number;
+  target: number;
+  rewardCoins: number;
+  rewardXp: number;
+}
+
+export interface DailyChallengeBoardProgress {
+  completedContainers: number;
+  totalColorContainers: number;
+  filledUnits: number;
+  totalUnits: number;
+  percentComplete: number;
+}
+
 export interface DailyChallengeRecentDay {
   dateKey: string;
   weekdayShort: string;
@@ -50,6 +97,7 @@ export interface DailyChallengeRecentDay {
   mode: GameMode;
   isToday: boolean;
   completed: boolean;
+  missed: boolean;
 }
 
 export interface DailyChallengeStatus {
@@ -62,7 +110,13 @@ export interface DailyChallengeStatus {
   totalCompleted: number;
   lastCompletedDateKey: string | null;
   rewardCoins: number;
+  xpReward: number;
+  streakState: DailyChallengeStreakState;
+  clockMismatch: boolean;
+  daysSinceLastCompletion: number | null;
+  streakAchievement: DailyChallengeStreakAchievementStatus;
   recentDays: DailyChallengeRecentDay[];
+  upcomingDays: DailyChallengeUpcomingDay[];
 }
 
 export interface DailyChallengeCompletionOutcome {
@@ -81,6 +135,7 @@ export interface DailyChallengeCompletionOutcome {
   currentLevel?: number;
   leveledUp?: boolean;
   error?: string;
+  errorCode?: DailyChallengeErrorCode;
 }
 
 export function getDailyChallengeModeForDateKey(dateKey: string): GameMode {
@@ -124,6 +179,68 @@ export function getMsUntilNextLocalMidnight(now: Date = new Date()): number {
     0,
   );
   return Math.max(0, nextMidnight.getTime() - now.getTime());
+}
+
+/**
+ * Formats a millisecond countdown into a calm, compact clock label suitable
+ * for the Daily Challenge dashboard (e.g. "5h 18m", "42m", "0m 15s").
+ */
+export function formatCountdownToMidnight(msRemaining: number): string {
+  const safeMs = Number.isFinite(msRemaining) ? Math.max(0, Math.floor(msRemaining)) : 0;
+  const totalSeconds = Math.floor(safeMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+  }
+  return `${seconds}s`;
+}
+
+/**
+ * Computes authoritative completion progress for either a Water Sort or Ball
+ * Sort Daily Challenge board directly from engine container arrays.
+ */
+export function getDailyChallengeBoardProgress(
+  mode: GameMode,
+  containers: readonly (readonly PuzzleColorId[])[],
+  capacity: number,
+): DailyChallengeBoardProgress {
+  const safeCapacity = Math.max(1, Math.floor(capacity));
+  let filledUnits = 0;
+  let completedContainers = 0;
+
+  for (const container of containers) {
+    filledUnits += container.length;
+    const isDone =
+      mode === 'water'
+        ? isBottleCompleted(container as PuzzleColorId[], safeCapacity)
+        : isTubeCompleted(container as PuzzleColorId[], safeCapacity);
+    if (isDone) {
+      completedContainers += 1;
+    }
+  }
+
+  const totalColorContainers = Math.max(
+    1,
+    Math.round(filledUnits / safeCapacity),
+  );
+  const clampedCompleted = Math.min(totalColorContainers, completedContainers);
+  const percentComplete = Math.round(
+    (clampedCompleted / totalColorContainers) * 100,
+  );
+
+  return {
+    completedContainers: clampedCompleted,
+    totalColorContainers,
+    filledUnits,
+    totalUnits: totalColorContainers * safeCapacity,
+    percentComplete,
+  };
 }
 
 export function getSafeDailyChallengeState(profile: PlayerProfile): DailyChallengeState {
@@ -294,31 +411,76 @@ export function getDailyChallengeStatus(
     completedSet.add(state.lastCompletedDateKey);
   }
 
+  const daysSinceLastCompletion = state.lastCompletedDateKey
+    ? diffLocalCalendarDays(state.lastCompletedDateKey, todayKey)
+    : null;
+  const clockMismatch =
+    daysSinceLastCompletion !== null && daysSinceLastCompletion < 0;
+
   const completedToday = completedSet.has(todayKey);
   let effectiveStreak = 0;
-  if (completedToday) {
-    effectiveStreak = Math.max(1, state.streakCount);
-  } else if (
-    state.lastCompletedDateKey &&
-    diffLocalCalendarDays(state.lastCompletedDateKey, todayKey) === 1
-  ) {
+  let streakState: DailyChallengeStreakState;
+
+  if (clockMismatch) {
     effectiveStreak = state.streakCount;
+    streakState = 'clock_mismatch';
+  } else if (completedToday) {
+    effectiveStreak = Math.max(1, state.streakCount);
+    streakState = 'completed_today';
+  } else if (daysSinceLastCompletion === 1 && state.streakCount > 0) {
+    effectiveStreak = state.streakCount;
+    streakState = 'active_at_risk';
+  } else if (state.totalCompleted > 0 || state.lastCompletedDateKey !== null) {
+    effectiveStreak = 0;
+    streakState = 'reset_after_gap';
+  } else {
+    effectiveStreak = 0;
+    streakState = 'fresh';
   }
+
+  const earliestCompletedKey =
+    state.completedDateKeys.length > 0
+      ? [...state.completedDateKeys].sort()[0]
+      : state.lastCompletedDateKey;
 
   const recentDays: DailyChallengeRecentDay[] = [];
   for (let offset = -6; offset <= 0; offset += 1) {
     const dateKey = addLocalDaysToDateKey(todayKey, offset);
     const dayMode = getDailyChallengeModeForDateKey(dateKey);
     const dayOfMonth = Number(dateKey.split('-')[2]);
+    const completed = completedSet.has(dateKey);
+    const missed =
+      !completed &&
+      offset < 0 &&
+      earliestCompletedKey !== null &&
+      diffLocalCalendarDays(earliestCompletedKey, dateKey) > 0;
     recentDays.push({
       dateKey,
       weekdayShort: getWeekdayShort(dateKey),
       dayOfMonth,
       mode: dayMode,
       isToday: offset === 0,
-      completed: completedSet.has(dateKey),
+      completed,
+      missed,
     });
   }
+
+  const upcomingDays: DailyChallengeUpcomingDay[] = [];
+  for (let daysAhead = 1; daysAhead <= 3; daysAhead += 1) {
+    const dateKey = addLocalDaysToDateKey(todayKey, daysAhead);
+    upcomingDays.push({
+      dateKey,
+      weekdayShort: getWeekdayShort(dateKey),
+      dayOfMonth: Number(dateKey.split('-')[2]),
+      mode: getDailyChallengeModeForDateKey(dateKey),
+      daysAhead,
+    });
+  }
+
+  const weeklyDef = ACHIEVEMENT_DEFINITIONS.find((d) => d.id === 'daily_streak_7');
+  const weeklyProgress = profile.achievements.daily_streak_7;
+  const weeklyTarget = weeklyDef?.target ?? 7;
+  const weeklyUnlocked = Boolean(weeklyProgress?.unlocked);
 
   return {
     todayKey,
@@ -330,7 +492,23 @@ export function getDailyChallengeStatus(
     totalCompleted: state.totalCompleted,
     lastCompletedDateKey: state.lastCompletedDateKey,
     rewardCoins: DAILY_CHALLENGE_COIN_REWARD,
+    xpReward: XP_REWARDS.DAILY_CHALLENGE_CLEAR,
+    streakState,
+    clockMismatch,
+    daysSinceLastCompletion,
+    streakAchievement: {
+      id: 'daily_streak_7',
+      title: weeklyDef?.title ?? 'Weekly Ritual',
+      unlocked: weeklyUnlocked,
+      progress: weeklyUnlocked
+        ? weeklyTarget
+        : Math.min(weeklyTarget, Math.max(weeklyProgress?.progress ?? 0, effectiveStreak)),
+      target: weeklyTarget,
+      rewardCoins: weeklyDef?.rewardCoins ?? 400,
+      rewardXp: getAchievementXpReward('daily_streak_7'),
+    },
     recentDays,
+    upcomingDays,
   };
 }
 
@@ -355,6 +533,7 @@ export function completeDailyChallengeInProfile(
       achievementCoinsAwarded: 0,
       newlyUnlockedAchievements: [],
       error: 'Invalid daily challenge date key.',
+      errorCode: 'invalid_date',
     };
   }
 
@@ -374,6 +553,7 @@ export function completeDailyChallengeInProfile(
         achievementCoinsAwarded: 0,
         newlyUnlockedAchievements: [],
         error: 'Invalid active calendar date key.',
+        errorCode: 'invalid_date',
       };
     }
     activeTodayKey = expectedTodayDateKey;
@@ -403,6 +583,7 @@ export function completeDailyChallengeInProfile(
         dayDiff > 0
           ? 'This Daily Challenge expired at local midnight and can no longer be credited for today.'
           : 'This Daily Challenge is for a future local date and cannot be claimed early.',
+      errorCode: dayDiff > 0 ? 'expired' : 'future_date',
     };
   }
 
@@ -434,6 +615,31 @@ export function completeDailyChallengeInProfile(
       totalCompleted: currentState.totalCompleted,
       achievementCoinsAwarded: 0,
       newlyUnlockedAchievements: [],
+      xpAwarded: 0,
+    };
+  }
+
+  // Guard against device clock rollback earlier than lastCompletedDateKey so
+  // streaks and rewards can neither be backdated nor silently overwritten down to 1.
+  if (
+    currentState.lastCompletedDateKey !== null &&
+    diffLocalCalendarDays(dateKey, currentState.lastCompletedDateKey) > 0
+  ) {
+    return {
+      ok: false,
+      profile,
+      dateKey,
+      coinsAwarded: 0,
+      alreadyClaimedToday: false,
+      streakCount: currentState.streakCount,
+      bestStreak: currentState.bestStreak,
+      totalCompleted: currentState.totalCompleted,
+      achievementCoinsAwarded: 0,
+      newlyUnlockedAchievements: [],
+      xpAwarded: 0,
+      error:
+        'Your device date appears earlier than your last completed Daily Challenge. Restore the correct local date to protect your streak.',
+      errorCode: 'clock_rollback',
     };
   }
 
@@ -448,11 +654,7 @@ export function completeDailyChallengeInProfile(
   )
     .sort()
     .slice(-90);
-  const nextLastCompletedDateKey =
-    currentState.lastCompletedDateKey &&
-    diffLocalCalendarDays(dateKey, currentState.lastCompletedDateKey) > 0
-      ? currentState.lastCompletedDateKey
-      : dateKey;
+  const nextLastCompletedDateKey = dateKey;
 
   const nextAchievements = { ...profile.achievements };
   const wasWeeklyUnlocked = Boolean(nextAchievements.daily_streak_7?.unlocked);

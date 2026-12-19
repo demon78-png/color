@@ -483,16 +483,78 @@ export function useGameSave(): GameSaveState {
   );
 
   const completeDailyChallenge = useCallback(
-    (dateKey: string, movesUsed: number) => {
+    (dateKey: string, movesUsed: number): DailyChallengeCompletionOutcome => {
+      const current = profileRef.current;
+      const latest = readSaveEnvelopeFromStorage();
+      const externalRevision =
+        latest.ok && latest.envelope?.saveRevision ? latest.envelope.saveRevision : 0;
+
+      if (
+        conflictActiveRef.current ||
+        (latest.ok &&
+          latest.envelope &&
+          externalRevision > revisionRef.current &&
+          latest.envelope.lastWriterId !== tabWriterIdRef.current)
+      ) {
+        if (!conflictActiveRef.current && latest.ok && latest.envelope) {
+          conflictActiveRef.current = true;
+          pendingFlushRef.current = true;
+          setConflictInfo({
+            externalRevision,
+            externalSavedAtIso: latest.envelope.savedAtIso,
+            externalSummary: buildImportSaveSummary(latest.envelope),
+          });
+          setSaveHealth('conflict');
+          setSaveStatus('warning');
+          setStatusMessage(
+            'Another open tab updated your save. Open Settings to reload the newer save or keep this tab’s progress.',
+          );
+        }
+        return {
+          ok: false,
+          profile: current,
+          dateKey,
+          coinsAwarded: 0,
+          alreadyClaimedToday: false,
+          streakCount: current.dailyChallenge?.streakCount ?? 0,
+          bestStreak: current.dailyChallenge?.bestStreak ?? 0,
+          totalCompleted: current.dailyChallenge?.totalCompleted ?? 0,
+          achievementCoinsAwarded: 0,
+          newlyUnlockedAchievements: [],
+          xpAwarded: 0,
+          error:
+            'Another open tab already updated your save. Open Settings to sync before claiming today’s Daily Challenge reward.',
+          errorCode: 'save_conflict',
+        };
+      }
+
       const outcome = completeDailyChallengeInProfile(
-        profileRef.current,
+        current,
         dateKey,
         movesUsed,
         undefined,
         getLocalDateKey(),
       );
       if (outcome.ok) {
-        persistProfile(outcome.profile);
+        const persisted = persistProfile(outcome.profile);
+        if (!persisted && conflictActiveRef.current) {
+          return {
+            ok: false,
+            profile: current,
+            dateKey,
+            coinsAwarded: 0,
+            alreadyClaimedToday: false,
+            streakCount: current.dailyChallenge?.streakCount ?? 0,
+            bestStreak: current.dailyChallenge?.bestStreak ?? 0,
+            totalCompleted: current.dailyChallenge?.totalCompleted ?? 0,
+            achievementCoinsAwarded: 0,
+            newlyUnlockedAchievements: [],
+            xpAwarded: 0,
+            error:
+              'Another open tab already updated your save. Open Settings to sync before claiming today’s Daily Challenge reward.',
+            errorCode: 'save_conflict',
+          };
+        }
       }
       return outcome;
     },

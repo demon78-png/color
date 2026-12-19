@@ -731,6 +731,7 @@ export default function App() {
             isFullscreen={isFullscreen}
             onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
             onPauseStateChange={setIsPaused}
+            saveConflictDetected={Boolean(conflictInfo)}
           />
         )}
 
