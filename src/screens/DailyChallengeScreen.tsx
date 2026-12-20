@@ -32,6 +32,7 @@ import {
   type ActivePourAnimation,
 } from '../components/water-sort/WaterSortBoardPreview';
 import type { BoosterConsumeResult } from '../economy/boosterService';
+import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
 import { DAILY_CHALLENGE_COIN_REWARD } from '../economy/economyConfig';
 import {
   formatExtraContainerAllowance,
@@ -263,7 +264,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const activeDateKeyRef = useRef<string>(activeDateKey);
   activeDateKeyRef.current = activeDateKey;
 
-  const reducedMotion = profile.settings.reducedMotion;
+  const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
   const currentMoves = isWater ? waterState.moves : ballState.moves;
   const currentCompleted = isWater ? waterState.isCompleted : ballState.isCompleted;
   const currentContainerCount = isWater
@@ -1382,7 +1383,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               <span className={isWater ? 'text-sky-200' : 'text-purple-200'}>
                 {starPace.label}
               </span>
-              <span aria-hidden="true" className="text-slate-500">·</span>
+              <span aria-hidden="true" className="text-slate-400">·</span>
               <span
                 className={
                   challengeStatus.completedToday ? 'text-emerald-300' : 'text-amber-200'
@@ -1543,7 +1544,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               {starPace.label}
             </span>
           </div>
-          <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
+          <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
             Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
           </p>
 

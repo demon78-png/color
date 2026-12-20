@@ -576,7 +576,7 @@ export default function App() {
                 type="button"
                 data-testid="pwa-resolve-conflict-btn"
                 onClick={() => navigateTo('settings')}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-300/40 text-xs font-semibold text-amber-100 cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-300/40 text-xs font-semibold text-amber-100 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 Resolve in Settings
               </button>
@@ -588,7 +588,7 @@ export default function App() {
               onClick={() => {
                 void handleApplyPwaUpdate();
               }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold text-white cursor-pointer disabled:opacity-60 ${
+              className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold text-white cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 disabled:opacity-60 ${
                 pwaUpdateBlocked
                   ? 'bg-amber-500/30 hover:bg-amber-500/45 border-amber-300/45'
                   : 'bg-sky-500/25 hover:bg-sky-500/40 border-sky-300/35'
@@ -604,9 +604,9 @@ export default function App() {
                 setPwaUpdateBlocked(null);
               }}
               aria-label="Dismiss update notice"
-              className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -624,7 +624,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigateTo('settings')}
-                className="text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center min-h-[36px] px-2 -my-1 rounded-lg text-xs font-semibold text-amber-300 hover:text-amber-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 Resolve in Settings
               </button>
@@ -634,7 +634,7 @@ export default function App() {
             type="button"
             onClick={dismissStatusMessage}
             aria-label="Dismiss notice"
-            className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
           >
             <X className="w-4 h-4" />
           </button>

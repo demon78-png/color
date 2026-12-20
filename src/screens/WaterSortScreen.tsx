@@ -33,6 +33,7 @@ import {
   type WaterSortState,
 } from '../game/water-sort/waterSortEngine';
 import type { BuyAndUseBoosterResult } from '../hooks/useGameSave';
+import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
 import {
   getLevelProgress,
   getSeededLevelDefinition,
@@ -223,7 +224,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const gameStateRef = useRef<WaterSortState>(gameState);
   gameStateRef.current = gameState;
 
-  const reducedMotion = profile.settings.reducedMotion;
+  const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
 
   const clearTransientTimers = useCallback(() => {
     pourTokenRef.current += 1;
@@ -1099,7 +1100,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                   </>
                 )}
               </div>
-              <p className="hidden sm:block text-center text-[11px] text-slate-400/75 pt-1.5">
+              <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Pour · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
               {gameState.isCompleted && !victoryOpen && (

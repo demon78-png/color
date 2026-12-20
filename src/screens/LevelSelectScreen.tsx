@@ -420,7 +420,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                       </span>
                     </div>
                     {!tier.isUnlocked ? (
-                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" aria-hidden="true" />
+                      <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                     ) : tier.isCompleted ? (
                       <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
                     ) : null}

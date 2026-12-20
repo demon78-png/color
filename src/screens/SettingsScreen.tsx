@@ -339,7 +339,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                           <button
                             type="button"
                             onClick={() => soundService.play('reward')}
-                            className="inline-flex items-center min-h-[32px] px-2 -my-1 rounded-lg text-xs font-medium text-sky-300 hover:text-sky-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center min-h-[40px] px-2.5 -my-1.5 rounded-lg text-xs font-medium text-sky-300 hover:text-sky-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
                           >
                             Test sound
                           </button>
@@ -356,7 +356,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                                 : 'Vibration is unavailable or blocked in this browser, embed frame, or device settings.',
                             );
                           }}
-                          className="inline-flex items-center min-h-[32px] px-2 -my-1 rounded-lg text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer"
+                          className="inline-flex items-center min-h-[40px] px-2.5 -my-1.5 rounded-lg text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:bg-white/8 underline underline-offset-4 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
                         >
                           Test haptic
                         </button>
@@ -391,17 +391,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   aria-describedby={`${row.key}-desc`}
                   data-testid={row.testId}
                   onClick={() => handleToggleSetting(row.key, enabled)}
-                  className={`relative inline-flex items-center w-14 h-8 rounded-full transition-colors duration-150 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer ${
-                    enabled
-                      ? row.activeColorClass ?? 'bg-indigo-500'
-                      : 'bg-white/15'
-                  }`}
+                  className="inline-flex items-center justify-center min-w-[56px] min-h-[44px] -my-1.5 rounded-full shrink-0 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070b1a] cursor-pointer"
                 >
                   <span
-                    className={`inline-block w-6 h-6 rounded-full bg-white shadow transition-transform duration-150 ${
-                      enabled ? 'translate-x-7' : 'translate-x-1'
+                    className={`relative inline-flex items-center w-14 h-8 rounded-full transition-colors duration-150 ${
+                      enabled
+                        ? row.activeColorClass ?? 'bg-indigo-500'
+                        : 'bg-white/15'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`inline-block w-6 h-6 rounded-full bg-white shadow transition-transform duration-150 ${
+                        enabled ? 'translate-x-7' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
                 </button>
               </div>
             );

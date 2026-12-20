@@ -50,7 +50,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
           ? 'bg-indigo-500/18 hover:bg-indigo-500/30 border-indigo-400/35 hover:border-indigo-300/60 text-white hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer'
           : !playable
             ? 'bg-slate-900/35 border-slate-400/15 text-slate-400 cursor-not-allowed'
-            : 'bg-white/[0.025] border-white/[0.07] text-slate-500 cursor-not-allowed';
+            : 'bg-white/[0.03] border-white/[0.09] text-slate-400 cursor-not-allowed';
 
   return (
     <button
@@ -93,7 +93,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
         ) : state === 'completed' ? (
           <Check className="w-3 h-3 text-emerald-300" />
         ) : state === 'locked' && playable ? (
-          <Lock className="w-2.5 h-2.5 text-slate-500" />
+          <Lock className="w-2.5 h-2.5 text-slate-400" />
         ) : null}
       </div>
 
@@ -122,7 +122,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
           <span>Soon</span>
         </span>
       ) : (
-        <span className="text-[10px] font-medium text-slate-500">Locked</span>
+        <span className="text-[10px] font-medium text-slate-400">Locked</span>
       )}
     </button>
   );

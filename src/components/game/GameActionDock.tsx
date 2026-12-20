@@ -4,6 +4,7 @@ import { soundService } from '../../audio/soundService';
 import { BOOSTER_PRICES } from '../../economy/economyConfig';
 import type { BoosterId, BoosterInventory } from '../../types/economy';
 import type { GameMode } from '../../types/game';
+import { buildActionDockAriaLabel } from '../../utils/a11yPreferences';
 
 export type GameActionType = 'undo' | 'restart' | 'hint' | 'extra_container';
 
@@ -68,18 +69,14 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
             action.boosterId && boosterCounts ? boosterCounts[action.boosterId] : null;
           const coinPrice = action.boosterId ? BOOSTER_PRICES[action.boosterId] : null;
 
-          const baseAriaLabel =
-            ownedCount !== null && coinPrice !== null
-              ? ownedCount > 0
-                ? `${action.label} (${ownedCount} owned)`
-                : `${action.label} (Buy for ${coinPrice} coins)`
-              : `${action.label} (Free)`;
-
-          const ariaLabel = disabledReason
-            ? `${baseAriaLabel} — unavailable: ${disabledReason}`
-            : action.id === 'extra_container' && extraAllowanceLabel
-              ? `${baseAriaLabel}, ${extraAllowanceLabel}`
-              : baseAriaLabel;
+          const ariaLabel = buildActionDockAriaLabel({
+            label: action.label,
+            ownedCount,
+            coinPrice,
+            disabledReason,
+            extraAllowanceLabel,
+            isExtraContainer: action.id === 'extra_container',
+          });
 
           const titleText = disabledReason
             ? disabledReason
@@ -99,9 +96,9 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
               }}
               aria-label={ariaLabel}
               data-testid={`action-${action.id}`}
-              className={`relative flex flex-col items-center justify-start gap-0.5 sm:gap-1 min-h-[78px] sm:min-h-[76px] px-1 sm:px-2 pt-5 pb-1.5 rounded-2xl border transition-[transform,background-color,border-color,opacity,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 touch-manipulation ${
+              className={`relative flex flex-col items-center justify-start gap-0.5 sm:gap-1 min-h-[78px] sm:min-h-[76px] px-1 sm:px-2 pt-5 pb-1.5 rounded-2xl border transition-[transform,background-color,border-color,opacity,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#070b1a] touch-manipulation select-none ${
                 isDisabled
-                  ? 'bg-white/[0.03] border-white/[0.06] text-slate-300/65 cursor-not-allowed opacity-75'
+                  ? 'bg-white/[0.035] border-white/[0.08] text-slate-200/80 cursor-not-allowed'
                   : isHintHighlighted
                     ? 'bg-amber-400/16 hover:bg-amber-400/22 text-amber-100 border-amber-300/50 shadow-[0_0_16px_rgba(251,191,36,0.22)] cursor-pointer active:scale-[0.97]'
                     : 'bg-white/6 hover:bg-white/13 text-slate-100 border-white/12 active:scale-[0.97] cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
@@ -118,7 +115,7 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
               )}
               {ownedCount === 0 && coinPrice !== null && (
                 <span
-                  className="absolute top-1.5 right-1.5 px-1.5 h-[17px] rounded-full bg-amber-400/20 border border-amber-300/35 text-[9.5px] font-mono-num font-bold text-amber-200 inline-flex items-center gap-0.5"
+                  className="absolute top-1.5 right-1.5 px-1.5 h-[17px] rounded-full bg-amber-400/20 border border-amber-300/35 text-[10px] font-mono-num font-bold text-amber-200 inline-flex items-center gap-0.5"
                   data-testid={`badge-${action.id}`}
                   aria-hidden="true"
                 >
@@ -129,7 +126,7 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
               <span
                 className={
                   isDisabled
-                    ? 'text-slate-400/75 mt-0.5'
+                    ? 'text-slate-300/75 mt-0.5'
                     : isHintHighlighted
                       ? 'text-amber-300 mt-0.5'
                       : `${accentIconClass} mt-0.5`
@@ -137,11 +134,11 @@ export const GameActionDock: React.FC<GameActionDockProps> = React.memo(({
               >
                 {action.icon}
               </span>
-              <span className="text-[11px] sm:text-xs font-medium tracking-tight whitespace-nowrap">
+              <span className="text-[11px] sm:text-xs font-medium tracking-tight leading-tight text-center">
                 {action.label}
               </span>
               <span
-                className="min-h-[12px] text-[9.5px] leading-tight text-slate-300/70 text-center max-w-full whitespace-nowrap px-0.5"
+                className="min-h-[12px] text-[10px] leading-tight text-slate-300/85 text-center max-w-full px-0.5"
                 aria-hidden="true"
                 data-testid={disabledReason ? `reason-${action.id}` : undefined}
               >

@@ -133,19 +133,19 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
         {/* Move Stats */}
         <div className="grid grid-cols-3 gap-2.5 text-center">
           <div className="glass-panel-subtle rounded-2xl p-3">
-            <div className="text-[11px] text-slate-300/75">Moves</div>
+            <div className="text-[11px] text-slate-300/90">Moves</div>
             <div className="font-mono-num text-lg font-bold text-white mt-0.5">
               {movesUsed}
             </div>
           </div>
           <div className="glass-panel-subtle rounded-2xl p-3">
-            <div className="text-[11px] text-slate-300/75">Best</div>
+            <div className="text-[11px] text-slate-300/90">Best</div>
             <div className="font-mono-num text-lg font-bold text-emerald-300 mt-0.5">
               {bestMoves ?? movesUsed}
             </div>
           </div>
           <div className="glass-panel-subtle rounded-2xl p-3">
-            <div className="text-[11px] text-slate-300/75">Target Par</div>
+            <div className="text-[11px] text-slate-300/90">Target Par</div>
             <div className="font-mono-num text-lg font-bold text-sky-300 mt-0.5">
               {parMoves}
             </div>
