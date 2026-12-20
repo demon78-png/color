@@ -1,6 +1,9 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { soundService } from './audio/soundService';
+import { SectionErrorBoundary } from './components/loading/SectionErrorBoundary';
+import { SectionLoadingView } from './components/loading/SectionLoadingView';
+import { StartupLoadingScreen } from './components/loading/StartupLoadingScreen';
 import { WelcomeOnboardingModal } from './components/onboarding/WelcomeOnboardingModal';
 import { OfflineIndicator } from './components/shared/OfflineIndicator';
 import {
@@ -10,7 +13,18 @@ import {
   subscribeModalStack,
 } from './components/shared/modalFocus';
 import { shouldIgnoreKeyboardShortcut } from './game/shared/gameplayPolish';
+import { useEffectiveReducedMotion } from './hooks/useEffectiveReducedMotion';
 import { useGameSave } from './hooks/useGameSave';
+import {
+  getLazyScreenComponent,
+  isScreenModuleReady,
+  resetLazyScreenComponent,
+} from './loading/lazyScreens';
+import {
+  resolveStartupPhase,
+  SCREEN_LOADING_META,
+  shouldUseFullStartupFallback,
+} from './loading/loadingCoordinator';
 import {
   consumePopStateTransition,
   isBackGuardHistoryState,
@@ -30,34 +44,6 @@ import {
   isFullscreenSupported,
   toggleDocumentFullscreen,
 } from './utils/fullscreen';
-
-const ModeSelectScreen = lazy(() =>
-  import('./screens/ModeSelectScreen').then((m) => ({ default: m.ModeSelectScreen })),
-);
-const WaterSortScreen = lazy(() =>
-  import('./screens/WaterSortScreen').then((m) => ({ default: m.WaterSortScreen })),
-);
-const BallSortScreen = lazy(() =>
-  import('./screens/BallSortScreen').then((m) => ({ default: m.BallSortScreen })),
-);
-const LevelSelectScreen = lazy(() =>
-  import('./screens/LevelSelectScreen').then((m) => ({ default: m.LevelSelectScreen })),
-);
-const DailyChallengeScreen = lazy(() =>
-  import('./screens/DailyChallengeScreen').then((m) => ({ default: m.DailyChallengeScreen })),
-);
-const RewardsScreen = lazy(() =>
-  import('./screens/RewardsScreen').then((m) => ({ default: m.RewardsScreen })),
-);
-const AchievementsScreen = lazy(() =>
-  import('./screens/AchievementsScreen').then((m) => ({ default: m.AchievementsScreen })),
-);
-const ProfileScreen = lazy(() =>
-  import('./screens/ProfileScreen').then((m) => ({ default: m.ProfileScreen })),
-);
-const SettingsScreen = lazy(() =>
-  import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
-);
 
 const SESSION_SCREEN_KEY = 'color_sorting_session_screen_v1';
 
@@ -82,19 +68,6 @@ function resolveInitialScreen(): AppScreen {
   }
   return 'main_menu';
 }
-
-const ScreenLoadingFallback: React.FC = () => (
-  <div
-    className="flex-1 min-h-[60vh] flex items-center justify-center p-6"
-    role="status"
-    aria-live="polite"
-  >
-    <div className="glass-panel-subtle px-5 py-3.5 rounded-2xl text-sm text-slate-200 inline-flex items-center gap-2.5">
-      <RefreshCw className="w-4 h-4 text-indigo-300 animate-spin" aria-hidden="true" />
-      <span>Loading view…</span>
-    </div>
-  </div>
-);
 
 export default function App() {
   const {
@@ -145,14 +118,17 @@ export default function App() {
   }>({ water: 0, ball: 0 });
   const [openModalCount, setOpenModalCount] = useState(() => getOpenModalCount());
   const [popHandledRevision, setPopHandledRevision] = useState(0);
+  const [sectionRetryKey, setSectionRetryKey] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(() => isCurrentlyFullscreen());
   const fullscreenSupported = isFullscreenSupported();
+  const effectiveReducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
   const [pwaUpdateAvailable, setPwaUpdateAvailable] = useState(false);
   const [pwaUpdateBusy, setPwaUpdateBusy] = useState(false);
   const [pwaUpdateBlocked, setPwaUpdateBlocked] = useState<{
     reason: 'conflict' | 'failed';
     message: string;
   } | null>(null);
+  const isInitialColdLoadRef = useRef<boolean>(true);
   const autostartRequestedRef = useRef<boolean>(
     typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('autostart') === '1',
@@ -205,6 +181,9 @@ export default function App() {
       document.body.dataset.state = 'title';
     } else {
       document.body.dataset.state = screen;
+    }
+    if (isInitialColdLoadRef.current && (screen === 'main_menu' || isScreenModuleReady(screen))) {
+      isInitialColdLoadRef.current = false;
     }
   }, [screen, isPaused]);
 
@@ -536,12 +515,56 @@ export default function App() {
     setReplayWelcomeOpen(false);
   }, [dismissWelcomeOnboarding, replayWelcomeOpen]);
 
+  const handleRetrySectionLoad = useCallback(() => {
+    resetLazyScreenComponent(screenRef.current);
+    setSectionRetryKey((prev) => prev + 1);
+  }, []);
+
   const showWelcomeModal =
     screen === 'main_menu' &&
     (replayWelcomeOpen ||
       shouldShowWelcomeOnboarding(profile, {
         autostart: autostartRequestedRef.current,
       }));
+
+  const useStartupFallback = shouldUseFullStartupFallback(
+    screen,
+    isInitialColdLoadRef.current,
+    isScreenModuleReady(screen),
+  );
+  const startupPhase = resolveStartupPhase({
+    saveRestored: true,
+    initialScreen: screen,
+    screenReady: isScreenModuleReady(screen),
+  });
+  const loadingFallback = useStartupFallback ? (
+    <StartupLoadingScreen
+      message={startupPhase.message}
+      accent={SCREEN_LOADING_META[screen].accent}
+      reducedMotion={effectiveReducedMotion}
+    />
+  ) : (
+    <SectionLoadingView screen={screen} reducedMotion={effectiveReducedMotion} />
+  );
+
+  const ModeSelectScreen =
+    screen === 'mode_select' ? getLazyScreenComponent('mode_select') : null;
+  const WaterSortScreen =
+    screen === 'water_sort' ? getLazyScreenComponent('water_sort') : null;
+  const BallSortScreen =
+    screen === 'ball_sort' ? getLazyScreenComponent('ball_sort') : null;
+  const LevelSelectScreen =
+    screen === 'level_select' ? getLazyScreenComponent('level_select') : null;
+  const DailyChallengeScreen =
+    screen === 'daily_challenge' ? getLazyScreenComponent('daily_challenge') : null;
+  const RewardsScreen =
+    screen === 'rewards' ? getLazyScreenComponent('rewards') : null;
+  const AchievementsScreen =
+    screen === 'achievements' ? getLazyScreenComponent('achievements') : null;
+  const ProfileScreen =
+    screen === 'profile' ? getLazyScreenComponent('profile') : null;
+  const SettingsScreen =
+    screen === 'settings' ? getLazyScreenComponent('settings') : null;
 
   return (
     <div className="app-backdrop min-h-[100dvh] w-full text-slate-100 flex flex-col safe-area-shell">
@@ -641,34 +664,40 @@ export default function App() {
         </div>
       )}
 
-      <Suspense fallback={<ScreenLoadingFallback />}>
-        {screen === 'main_menu' && (
-          <MainMenuScreen
-            profile={profile}
-            onNavigate={navigateTo}
-            onStartMode={handleStartMode}
-            onToggleMasterMute={toggleMasterMute}
-          />
-        )}
+      <SectionErrorBoundary
+        screen={screen}
+        retryKey={sectionRetryKey}
+        onRetry={handleRetrySectionLoad}
+        onReturnMainMenu={returnToMainMenu}
+      >
+        <Suspense fallback={loadingFallback}>
+          {screen === 'main_menu' && (
+            <MainMenuScreen
+              profile={profile}
+              onNavigate={navigateTo}
+              onStartMode={handleStartMode}
+              onToggleMasterMute={toggleMasterMute}
+            />
+          )}
 
-        {screen === 'mode_select' && (
-          <ModeSelectScreen
-            profile={profile}
-            onBack={returnToMainMenu}
-            onStartMode={handleStartMode}
-            onOpenLevelSelect={handleOpenLevelSelect}
-            onOpenTutorial={handleOpenTutorialForMode}
-          />
-        )}
+          {ModeSelectScreen && (
+            <ModeSelectScreen
+              profile={profile}
+              onBack={returnToMainMenu}
+              onStartMode={handleStartMode}
+              onOpenLevelSelect={handleOpenLevelSelect}
+              onOpenTutorial={handleOpenTutorialForMode}
+            />
+          )}
 
-        {screen === 'water_sort' && (
-          <WaterSortScreen
+          {WaterSortScreen && (
+            <WaterSortScreen
             profile={profile}
             onCompleteLevel={completeWaterLevel}
             onUseBooster={useBooster}
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
-            onAdvanceToLevel={(lvl) => chooseLevel('water', lvl)}
+            onAdvanceToLevel={(lvl: number) => chooseLevel('water', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('water')}
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={returnToMainMenu}
@@ -685,14 +714,14 @@ export default function App() {
           />
         )}
 
-        {screen === 'ball_sort' && (
-          <BallSortScreen
+          {BallSortScreen && (
+            <BallSortScreen
             profile={profile}
             onCompleteLevel={completeBallLevel}
             onUseBooster={useBooster}
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
-            onAdvanceToLevel={(lvl) => chooseLevel('ball', lvl)}
+            onAdvanceToLevel={(lvl: number) => chooseLevel('ball', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('ball')}
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={returnToMainMenu}
@@ -709,8 +738,8 @@ export default function App() {
           />
         )}
 
-        {screen === 'level_select' && (
-          <LevelSelectScreen
+          {LevelSelectScreen && (
+            <LevelSelectScreen
             profile={profile}
             initialMode={levelSelectInitialMode}
             onBack={returnToMainMenu}
@@ -718,8 +747,8 @@ export default function App() {
           />
         )}
 
-        {screen === 'daily_challenge' && (
-          <DailyChallengeScreen
+          {DailyChallengeScreen && (
+            <DailyChallengeScreen
             profile={profile}
             onCompleteDailyChallenge={completeDailyChallenge}
             onUseBooster={useBooster}
@@ -735,8 +764,8 @@ export default function App() {
           />
         )}
 
-        {screen === 'rewards' && (
-          <RewardsScreen
+          {RewardsScreen && (
+            <RewardsScreen
             profile={profile}
             onClaimDailyReward={claimDailyReward}
             onClaimStarChest={claimStarChest}
@@ -745,15 +774,15 @@ export default function App() {
           />
         )}
 
-        {screen === 'achievements' && (
-          <AchievementsScreen
+          {AchievementsScreen && (
+            <AchievementsScreen
             profile={profile}
             onBack={returnToMainMenu}
           />
         )}
 
-        {screen === 'profile' && (
-          <ProfileScreen
+          {ProfileScreen && (
+            <ProfileScreen
             profile={profile}
             onBack={returnToMainMenu}
             onUpdateDisplayName={updateDisplayName}
@@ -761,32 +790,33 @@ export default function App() {
           />
         )}
 
-        {screen === 'settings' && (
-          <SettingsScreen
-            profile={profile}
-            saveHealth={saveHealth}
-            saveRevision={saveRevision}
-            lastSavedAtIso={lastSavedAtIso}
-            hasValidBackup={hasValidBackup}
-            conflictInfo={conflictInfo}
-            onBack={handleBackFromSettings}
-            onUpdateSettings={updateSettings}
-            onReplayWelcome={() => {
-              setIsPaused(false);
-              setReplayWelcomeOpen(true);
-              setScreen('main_menu');
-            }}
-            onReplayModeTutorial={handleOpenTutorialForMode}
-            onResetOnboarding={resetOnboarding}
-            onResetProfile={resetLocalProgress}
-            onExportSave={exportSaveData}
-            onPreviewImportSave={previewImportSave}
-            onApplyImportedSave={applyImportedSave}
-            onResolveConflictUseExternal={resolveConflictUseExternal}
-            onResolveConflictKeepCurrent={resolveConflictKeepCurrent}
-          />
-        )}
-      </Suspense>
+          {SettingsScreen && (
+            <SettingsScreen
+              profile={profile}
+              saveHealth={saveHealth}
+              saveRevision={saveRevision}
+              lastSavedAtIso={lastSavedAtIso}
+              hasValidBackup={hasValidBackup}
+              conflictInfo={conflictInfo}
+              onBack={handleBackFromSettings}
+              onUpdateSettings={updateSettings}
+              onReplayWelcome={() => {
+                setIsPaused(false);
+                setReplayWelcomeOpen(true);
+                setScreen('main_menu');
+              }}
+              onReplayModeTutorial={handleOpenTutorialForMode}
+              onResetOnboarding={resetOnboarding}
+              onResetProfile={resetLocalProgress}
+              onExportSave={exportSaveData}
+              onPreviewImportSave={previewImportSave}
+              onApplyImportedSave={applyImportedSave}
+              onResolveConflictUseExternal={resolveConflictUseExternal}
+              onResolveConflictKeepCurrent={resolveConflictKeepCurrent}
+            />
+          )}
+        </Suspense>
+      </SectionErrorBoundary>
 
       <WelcomeOnboardingModal
         open={showWelcomeModal}

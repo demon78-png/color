@@ -305,6 +305,59 @@
   animation: container-complete-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
+/* Compositor-only hybrid loading animations (automatically disabled in reduced-motion) */
+@keyframes loading-bar-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.animate-loading-bar {
+  animation: loading-bar-slide 1.25s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+
+@keyframes loading-liquid-wave {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.animate-loading-liquid {
+  animation: loading-liquid-wave 1.8s ease-in-out infinite;
+}
+
+@keyframes loading-orb-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes loading-orb-float-alt {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+.animate-loading-orb {
+  animation: loading-orb-float 1.45s ease-in-out infinite;
+}
+
+.animate-loading-orb-alt {
+  animation: loading-orb-float-alt 1.45s ease-in-out 0.18s infinite;
+}
+
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {
