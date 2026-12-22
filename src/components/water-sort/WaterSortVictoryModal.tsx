@@ -188,7 +188,7 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
           {(coinsAwarded > 0 || xpAwarded > 0) && (
             <div className="flex flex-wrap items-center justify-center gap-2">
               {coinsAwarded > 0 && (
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-950/78 backdrop-blur-sm border border-amber-300/35 text-amber-200 text-xs font-semibold">
                   <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>
                     +{coinsAwarded} Coins
@@ -203,7 +203,7 @@ export const WaterSortVictoryModal: React.FC<WaterSortVictoryModalProps> = ({
               {xpAwarded > 0 && (
                 <div
                   data-testid="water-victory-xp"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-400/15 border border-sky-300/30 text-sky-100 text-xs font-semibold font-mono-num"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-950/78 backdrop-blur-sm border border-sky-300/35 text-sky-100 text-xs font-semibold font-mono-num"
                 >
                   <span>
                     +{xpAwarded} XP

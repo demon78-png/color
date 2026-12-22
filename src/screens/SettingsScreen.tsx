@@ -27,6 +27,7 @@ import { ModalDialog } from '../components/shared/ModalDialog';
 import { PWAInstallButton } from '../components/shared/PWAInstallButton';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import type { SaveConflictInfo } from '../hooks/useGameSave';
+import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   getCosmeticLookups,
@@ -100,6 +101,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onResolveConflictKeepCurrent,
 }) => {
   const isOnline = useOnlineStatus();
+  const systemReducedMotion = useEffectiveReducedMotion(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [tutorialResetNote, setTutorialResetNote] = useState<string | null>(null);
@@ -174,7 +176,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     {
       key: 'reducedMotion',
       label: 'Reduced Motion',
-      description: 'Minimize non-essential transitions and motion effects.',
+      description: systemReducedMotion
+        ? 'Animations are currently turned off by your device or browser’s Reduced Motion setting.'
+        : 'Minimize non-essential transitions and motion effects.',
       icon: <RotateCcw className="w-5 h-5 text-slate-300" />,
       testId: 'toggle-reducedMotion',
     },
