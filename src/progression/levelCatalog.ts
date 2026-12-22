@@ -394,6 +394,11 @@ export function recordLevelCompletion(
   movesUsed: number,
   starsEarned: LevelStarRating,
   completedAtIso: string = new Date().toISOString(),
+  completionTimeSeconds?: number | null,
+  perfectOptions?: {
+    perfect?: boolean;
+    perfectAchievedAtIso?: string | null;
+  },
 ): ModeProgressionState {
   if (levelNumber < 1 || levelNumber > progression.totalConfiguredLevels) {
     return progression;
@@ -401,24 +406,76 @@ export function recordLevelCompletion(
 
   const prev = getLevelProgress(progression, levelNumber);
   const nextStars = Math.max(prev.stars, starsEarned) as LevelStarRating;
-  const nextBestMoves =
-    prev.bestMoves === null ? movesUsed : Math.min(prev.bestMoves, movesUsed);
+  const isBetterMoves = prev.bestMoves === null || movesUsed < prev.bestMoves;
+  const nextBestMoves = isBetterMoves ? movesUsed : prev.bestMoves;
+
+  const validTime =
+    typeof completionTimeSeconds === 'number' &&
+    Number.isFinite(completionTimeSeconds) &&
+    completionTimeSeconds >= 1
+      ? Math.floor(completionTimeSeconds)
+      : null;
+  const prevBestTime =
+    typeof prev.bestTimeSeconds === 'number' &&
+    Number.isFinite(prev.bestTimeSeconds) &&
+    prev.bestTimeSeconds >= 1
+      ? Math.floor(prev.bestTimeSeconds)
+      : null;
+  const isBetterTime =
+    validTime !== null && (prevBestTime === null || validTime < prevBestTime);
+  const nextBestTime = isBetterTime ? validTime : prevBestTime;
+
+  const prevCompletionCount =
+    typeof prev.completionCount === 'number' &&
+    Number.isInteger(prev.completionCount) &&
+    prev.completionCount >= 1
+      ? prev.completionCount
+      : prev.completed
+        ? 1
+        : 0;
+
+  const prevPerfect = prev.completed === true && prev.perfect === true;
+  const nextPerfect = prevPerfect || perfectOptions?.perfect === true;
+  const nextPerfectAchievedAtIso = prevPerfect
+    ? prev.perfectAchievedAtIso ?? null
+    : perfectOptions?.perfect === true
+      ? perfectOptions.perfectAchievedAtIso ?? completedAtIso
+      : null;
 
   const nextHighest = Math.min(
     progression.totalConfiguredLevels,
     Math.max(progression.highestUnlockedLevel, levelNumber + 1),
   );
 
+  const nextRecord: LevelProgressRecord = {
+    ...prev,
+    levelNumber,
+    unlocked: true,
+    completed: true,
+    stars: nextStars,
+    bestMoves: nextBestMoves,
+    completedAtIso: prev.completedAtIso ?? completedAtIso,
+    bestTimeSeconds: nextBestTime,
+    bestMovesAchievedAtIso: isBetterMoves
+      ? completedAtIso
+      : prev.bestMovesAchievedAtIso ?? prev.completedAtIso ?? completedAtIso,
+    bestTimeAchievedAtIso: isBetterTime
+      ? completedAtIso
+      : prev.bestTimeAchievedAtIso ?? null,
+    completionCount: prevCompletionCount + 1,
+    lastCompletedAtIso: completedAtIso,
+  };
+
+  if (nextPerfect) {
+    nextRecord.perfect = true;
+    if (nextPerfectAchievedAtIso) {
+      nextRecord.perfectAchievedAtIso = nextPerfectAchievedAtIso;
+    }
+  }
+
   const nextRecords: Record<number, LevelProgressRecord> = {
     ...progression.records,
-    [levelNumber]: {
-      levelNumber,
-      unlocked: true,
-      completed: true,
-      stars: nextStars,
-      bestMoves: nextBestMoves,
-      completedAtIso: prev.completedAtIso ?? completedAtIso,
-    },
+    [levelNumber]: nextRecord,
   };
 
   if (levelNumber + 1 <= progression.totalConfiguredLevels && !nextRecords[levelNumber + 1]) {

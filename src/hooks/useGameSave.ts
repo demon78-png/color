@@ -49,12 +49,14 @@ import {
   resetProfileOnboarding,
   selectModeLevel,
   setActiveGameMode,
+  toggleProfileFavoriteLevel,
   tryUpdatePlayerDisplayName,
   updatePlayerSettings,
   updateProfileCustomization,
   type LevelCompletionOutcome,
   type WaterSortCompletionOutcome,
 } from '../systems/profileManager';
+import type { RunIntegrityFlags } from '../profile/perfectLevels';
 import type { BoosterId } from '../types/economy';
 import type { GameMode } from '../types/game';
 import type {
@@ -103,15 +105,25 @@ export interface GameSaveState {
   resetOnboarding: () => void;
   chooseMode: (mode: GameMode) => void;
   chooseLevel: (mode: GameMode, levelNumber: number) => void;
+  toggleFavoriteLevel: (
+    mode: GameMode,
+    levelNumber: number,
+  ) => { ok: boolean; favorited: boolean };
   completeWaterLevel: (
     levelNumber: number,
     movesUsed: number,
     parMoves: number,
+    completionTimeSeconds?: number | null,
+    runIntegrity?: Partial<RunIntegrityFlags> | null,
+    extraContainersAdded?: number,
   ) => WaterSortCompletionOutcome;
   completeBallLevel: (
     levelNumber: number,
     movesUsed: number,
     parMoves: number,
+    completionTimeSeconds?: number | null,
+    runIntegrity?: Partial<RunIntegrityFlags> | null,
+    extraContainersAdded?: number,
   ) => LevelCompletionOutcome;
   completeDailyChallenge: (
     dateKey: string,
@@ -454,13 +466,36 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const toggleFavoriteLevel = useCallback(
+    (mode: GameMode, levelNumber: number) => {
+      const result = toggleProfileFavoriteLevel(profileRef.current, mode, levelNumber);
+      if (!result.valid) {
+        return { ok: false, favorited: false };
+      }
+      persistProfile(result.profile);
+      return { ok: true, favorited: result.favorited };
+    },
+    [persistProfile],
+  );
+
   const completeWaterLevel = useCallback(
-    (levelNumber: number, movesUsed: number, parMoves: number) => {
+    (
+      levelNumber: number,
+      movesUsed: number,
+      parMoves: number,
+      completionTimeSeconds?: number | null,
+      runIntegrity?: Partial<RunIntegrityFlags> | null,
+      extraContainersAdded?: number,
+    ) => {
       const outcome = completeWaterSortLevel(
         profileRef.current,
         levelNumber,
         movesUsed,
         parMoves,
+        undefined,
+        completionTimeSeconds,
+        runIntegrity,
+        extraContainersAdded,
       );
       persistProfile(outcome.profile);
       return outcome;
@@ -469,12 +504,23 @@ export function useGameSave(): GameSaveState {
   );
 
   const completeBallLevel = useCallback(
-    (levelNumber: number, movesUsed: number, parMoves: number) => {
+    (
+      levelNumber: number,
+      movesUsed: number,
+      parMoves: number,
+      completionTimeSeconds?: number | null,
+      runIntegrity?: Partial<RunIntegrityFlags> | null,
+      extraContainersAdded?: number,
+    ) => {
       const outcome = completeBallSortLevel(
         profileRef.current,
         levelNumber,
         movesUsed,
         parMoves,
+        undefined,
+        completionTimeSeconds,
+        runIntegrity,
+        extraContainersAdded,
       );
       persistProfile(outcome.profile);
       return outcome;
@@ -765,6 +811,7 @@ export function useGameSave(): GameSaveState {
     resetOnboarding,
     chooseMode,
     chooseLevel,
+    toggleFavoriteLevel,
     completeWaterLevel,
     completeBallLevel,
     completeDailyChallenge,

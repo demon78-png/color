@@ -15,6 +15,7 @@ interface ModalDialogProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  backdropOverlay?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -24,6 +25,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   title,
   subtitle,
   maxWidthClass = 'max-w-md',
+  backdropOverlay,
   onClose,
   children,
 }) => {
@@ -128,27 +130,30 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`w-full ${maxWidthClass} glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto focus:outline-none`}
+        className={`relative w-full ${maxWidthClass} glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto focus:outline-none`}
       >
-        <div className="flex items-start justify-between gap-4 mb-5">
-          <div className="min-w-0">
-            <h2 id={titleId} className="font-display text-2xl font-bold text-white leading-tight">
-              {title}
-            </h2>
-            {subtitle && (
-              <p className="text-sm text-slate-300/80 mt-1 leading-relaxed">{subtitle}</p>
-            )}
+        {backdropOverlay}
+        <div className="relative z-10">
+          <div className="flex items-start justify-between gap-4 mb-5">
+            <div className="min-w-0">
+              <h2 id={titleId} className="font-display text-2xl font-bold text-white leading-tight">
+                {title}
+              </h2>
+              {subtitle && (
+                <p className="text-sm text-slate-300/80 mt-1 leading-relaxed">{subtitle}</p>
+              )}
+            </div>
+            <IconButton
+              variant="subtle"
+              size="sm"
+              onClick={() => onCloseRef.current()}
+              aria-label="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </IconButton>
           </div>
-          <IconButton
-            variant="subtle"
-            size="sm"
-            onClick={() => onCloseRef.current()}
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </IconButton>
+          {children}
         </div>
-        {children}
       </div>
     </div>
   );

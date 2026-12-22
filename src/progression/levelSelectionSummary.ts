@@ -104,6 +104,7 @@ export interface LevelCardDescriptor {
   isCurrent: boolean;
   stars: LevelStarRating;
   bestMoves: number | null;
+  perfect?: boolean;
 }
 
 export interface LevelPageSummary {
@@ -204,6 +205,7 @@ export function getLevelCardDescriptor(
     isCurrent,
     stars: record.stars,
     bestMoves: record.bestMoves,
+    perfect: record.completed && record.perfect === true,
   };
 }
 

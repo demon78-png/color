@@ -19,6 +19,9 @@ export const ACHIEVEMENT_XP_REWARDS: Record<string, number> = {
   ball_adept: 220,
   dual_master: 250,
   daily_streak_7: 300,
+  perfect_first: 80,
+  perfect_water_10: 220,
+  perfect_ball_10: 220,
 };
 
 export const DEFAULT_ACHIEVEMENT_XP = 100;

@@ -19,6 +19,11 @@ import {
   sanitizeXpProgression,
   syncProfileXpProgression,
 } from '../profile/playerProgressionService';
+import { sanitizeFavoriteLevelsState } from '../profile/favoriteLevels';
+import {
+  sanitizeRecentRecords,
+  sanitizeRecordTimeSeconds,
+} from '../profile/personalRecords';
 import {
   resolveCustomizationWithUnlocks,
   sanitizeRawCustomization,
@@ -121,6 +126,8 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'xpProgression',
     'customization',
     'onboarding',
+    'recentRecords',
+    'favorites',
   ];
   return keys.some((key) => key in record && record[key] !== undefined);
 }
@@ -180,7 +187,14 @@ function sanitizeModeProgression(
       if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > maxLevels) continue;
       if (!isPlainRecord(entry)) continue;
 
-      records[levelNum] = {
+      const bestTimeSeconds = sanitizeRecordTimeSeconds(entry.bestTimeSeconds);
+      const completionCount =
+        typeof entry.completionCount === 'number' &&
+        Number.isInteger(entry.completionCount) &&
+        entry.completionCount >= 1
+          ? entry.completionCount
+          : undefined;
+      const baseRecord: LevelProgressRecord = {
         levelNumber: levelNum,
         unlocked: sanitizeBoolean(entry.unlocked, levelNum <= highestUnlockedLevel),
         completed: sanitizeBoolean(entry.completed, false),
@@ -191,6 +205,33 @@ function sanitizeModeProgression(
             : null,
         completedAtIso: typeof entry.completedAtIso === 'string' ? entry.completedAtIso : null,
       };
+      if (bestTimeSeconds !== null) {
+        baseRecord.bestTimeSeconds = bestTimeSeconds;
+      } else if (entry.bestTimeSeconds === null) {
+        baseRecord.bestTimeSeconds = null;
+      }
+      if (typeof entry.bestMovesAchievedAtIso === 'string') {
+        baseRecord.bestMovesAchievedAtIso = entry.bestMovesAchievedAtIso;
+      }
+      if (typeof entry.bestTimeAchievedAtIso === 'string') {
+        baseRecord.bestTimeAchievedAtIso = entry.bestTimeAchievedAtIso;
+      }
+      if (completionCount !== undefined) {
+        baseRecord.completionCount = completionCount;
+      }
+      if (typeof entry.lastCompletedAtIso === 'string') {
+        baseRecord.lastCompletedAtIso = entry.lastCompletedAtIso;
+      }
+      if (baseRecord.completed && entry.perfect === true) {
+        baseRecord.perfect = true;
+        if (
+          typeof entry.perfectAchievedAtIso === 'string' &&
+          !Number.isNaN(Date.parse(entry.perfectAchievedAtIso))
+        ) {
+          baseRecord.perfectAchievedAtIso = entry.perfectAchievedAtIso;
+        }
+      }
+      records[levelNum] = baseRecord;
     }
   }
 
@@ -433,6 +474,10 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     dailyChallenge.totalCompleted > 0 ||
     xpProgression.totalXp > 0;
   const onboarding = sanitizeOnboardingState(raw.onboarding, hasPriorProgress);
+  const recentRecords =
+    raw.recentRecords !== undefined ? sanitizeRecentRecords(raw.recentRecords) : undefined;
+  const favorites =
+    raw.favorites !== undefined ? sanitizeFavoriteLevelsState(raw.favorites) : undefined;
 
   const sanitizedProfile: PlayerProfile = {
     playerId:
@@ -480,6 +525,8 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     xpProgression,
     customization,
     onboarding,
+    ...(recentRecords !== undefined ? { recentRecords } : {}),
+    ...(favorites !== undefined ? { favorites } : {}),
   };
 
   return sanitizedProfile;
@@ -687,7 +734,13 @@ export function verifyPersistedPrimarySave(
           typeof profile.onboarding.welcomeCompleted !== 'boolean' ||
           typeof profile.onboarding.welcomeSkipped !== 'boolean' ||
           typeof profile.onboarding.waterTutorialCompleted !== 'boolean' ||
-          typeof profile.onboarding.ballTutorialCompleted !== 'boolean'))
+          typeof profile.onboarding.ballTutorialCompleted !== 'boolean')) ||
+      (expected.profile.recentRecords !== undefined &&
+        !Array.isArray(profile.recentRecords)) ||
+      (expected.profile.favorites !== undefined &&
+        (!isPlainRecord(profile.favorites) ||
+          !Array.isArray(profile.favorites.water) ||
+          !Array.isArray(profile.favorites.ball)))
     ) {
       return false;
     }

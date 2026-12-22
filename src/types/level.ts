@@ -39,6 +39,15 @@ export interface LevelProgressRecord {
   stars: LevelStarRating;
   bestMoves: number | null;
   completedAtIso: string | null;
+  /** Optional additive M16 Phase 2 personal-best fields (excluded paused/hidden time) */
+  bestTimeSeconds?: number | null;
+  bestMovesAchievedAtIso?: string | null;
+  bestTimeAchievedAtIso?: string | null;
+  completionCount?: number;
+  lastCompletedAtIso?: string | null;
+  /** Optional additive M16 Phase 4 Perfect Level badge fields */
+  perfect?: boolean;
+  perfectAchievedAtIso?: string | null;
 }
 
 export interface ModeProgressionState {

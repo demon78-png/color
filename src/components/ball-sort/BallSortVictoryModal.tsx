@@ -1,8 +1,10 @@
-import React from 'react';
-import { ArrowRight, Award, Coins, Grid3X3, Home, RotateCcw, Star, Trophy } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { ArrowRight, Award, Clock, Coins, Grid3X3, Heart, Home, RotateCcw, ShieldCheck, Sparkles, Star, Trophy } from 'lucide-react';
 import type { AchievementDefinition } from '../../achievements/achievementDefinitions';
-import { formatAchievementUnlockSummary } from '../../game/shared/gameplayPolish';
+import { resolveVictoryCelebration } from '../../game/shared/victoryCelebrations';
 import type { LevelStarRating } from '../../types/level';
+import { formatDurationSeconds } from '../../utils/format';
+import { VictoryCelebrationOverlay } from '../game/VictoryCelebrationOverlay';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
 
@@ -14,6 +16,11 @@ interface BallSortVictoryModalProps {
   movesUsed: number;
   parMoves: number;
   bestMoves: number | null;
+  completionTimeSeconds?: number | null;
+  bestTimeSeconds?: number | null;
+  isNewBestMoves?: boolean;
+  isNewBestTime?: boolean;
+  isFirstRecord?: boolean;
   starsEarned: LevelStarRating;
   coinsAwarded: number;
   firstClearCoinsAwarded?: number;
@@ -22,6 +29,13 @@ interface BallSortVictoryModalProps {
   leveledUp?: boolean;
   currentLevel?: number;
   newlyUnlockedAchievements?: AchievementDefinition[];
+  perfectEarnedThisRun?: boolean;
+  isNewlyPerfect?: boolean;
+  alreadyPerfect?: boolean;
+  perfectMissedReasons?: string[];
+  isFavorited?: boolean;
+  reducedMotion?: boolean;
+  onToggleFavorite?: () => void;
   onNextLevel: () => void;
   onReplay: () => void;
   onOpenLevelSelect: () => void;
@@ -37,6 +51,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   movesUsed,
   parMoves,
   bestMoves,
+  completionTimeSeconds = null,
+  bestTimeSeconds = null,
+  isNewBestMoves = false,
+  isNewBestTime = false,
+  isFirstRecord = false,
   starsEarned,
   coinsAwarded,
   firstClearCoinsAwarded = 0,
@@ -45,28 +64,105 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   leveledUp = false,
   currentLevel,
   newlyUnlockedAchievements = [],
+  perfectEarnedThisRun = false,
+  isNewlyPerfect = false,
+  alreadyPerfect = false,
+  perfectMissedReasons = [],
+  isFavorited = false,
+  reducedMotion = false,
+  onToggleFavorite,
   onNextLevel,
   onReplay,
   onOpenLevelSelect,
   onReturnMainMenu,
   onDismiss,
 }) => {
+  const celebration = useMemo(
+    () =>
+      resolveVictoryCelebration({
+        mode: 'ball',
+        starsEarned,
+        isFirstRecord,
+        isNewBestMoves,
+        isNewBestTime,
+        perfectEarnedThisRun,
+        isNewlyPerfect,
+        newlyUnlockedAchievements,
+        leveledUp,
+        currentLevel,
+        reducedMotion,
+      }),
+    [
+      currentLevel,
+      isFirstRecord,
+      isNewBestMoves,
+      isNewBestTime,
+      isNewlyPerfect,
+      leveledUp,
+      newlyUnlockedAchievements,
+      perfectEarnedThisRun,
+      reducedMotion,
+      starsEarned,
+    ],
+  );
+
+  const badgeToneClass =
+    celebration.tier === 'perfect'
+      ? 'bg-amber-950/80 border-amber-300/55 text-amber-100 backdrop-blur-sm'
+      : celebration.tier === 'achievement'
+        ? 'bg-fuchsia-950/80 border-fuchsia-300/55 text-fuchsia-100 backdrop-blur-sm'
+        : celebration.tier === 'record'
+          ? 'bg-emerald-950/80 border-emerald-300/55 text-emerald-100 backdrop-blur-sm'
+          : 'bg-purple-950/80 border-purple-300/45 text-purple-100 backdrop-blur-sm';
+
   return (
     <ModalDialog
       open={open}
       title={`Level ${levelNumber} Complete`}
       subtitle="Every tube sorted cleanly"
+      maxWidthClass="max-w-[460px]"
+      backdropOverlay={open ? <VictoryCelebrationOverlay plan={celebration} /> : undefined}
       onClose={onDismiss ?? onReplay}
     >
-      <div className="space-y-5" data-testid="ball-victory-modal">
+      <div className="space-y-3.5" data-testid="ball-victory-modal">
+        <span className="sr-only" role="status" aria-live="polite">
+          {celebration.ariaSummary}
+        </span>
+
         {/* Trophy & Animated Star Reveal */}
-        <div className="flex flex-col items-center gap-3 py-2">
-          <div className="w-15 h-15 rounded-2xl bg-gradient-to-br from-amber-400/25 via-purple-400/25 to-indigo-500/25 border border-amber-300/35 flex items-center justify-center shadow-[0_10px_28px_rgba(251,191,36,0.22)]">
-            <Trophy className="w-7 h-7 text-amber-300" />
+        <div className="flex flex-col items-center gap-2 py-0.5">
+          {celebration.headlineBadge && (
+            <div
+              data-testid="ball-victory-celebration-headline"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider shadow-sm ${badgeToneClass} ${
+                celebration.enableAnimations ? 'animate-victory-badge-enter' : ''
+              }`}
+            >
+              <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>{celebration.headlineBadge}</span>
+            </div>
+          )}
+
+          <div className="relative flex items-center justify-center my-0.5">
+            <span
+              aria-hidden="true"
+              className={`absolute inset-0 rounded-2xl border ${celebration.accentRingClass} ${
+                celebration.enableAnimations ? 'animate-victory-ring' : 'scale-115 opacity-55'
+              }`}
+            />
+            <div
+              className={`relative w-13 h-13 rounded-2xl border flex items-center justify-center ${celebration.trophySurfaceClass}`}
+            >
+              {celebration.tier === 'perfect' ? (
+                <ShieldCheck className={`w-6 h-6 ${celebration.trophyIconClass}`} />
+              ) : (
+                <Trophy className={`w-6 h-6 ${celebration.trophyIconClass}`} />
+              )}
+            </div>
           </div>
 
           <div
-            className="flex items-center gap-2.5"
+            className="flex items-center gap-2"
             aria-label={`${starsEarned} out of 3 stars earned`}
           >
             {[1, 2, 3].map((s) => {
@@ -74,10 +170,14 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
               return (
                 <Star
                   key={s}
-                  style={earned ? { animationDelay: `${(s - 1) * 90}ms` } : undefined}
-                  className={`w-9 h-9 ${
+                  style={
+                    earned && celebration.enableAnimations
+                      ? { animationDelay: `${(s - 1) * 90}ms` }
+                      : undefined
+                  }
+                  className={`w-8 h-8 ${
                     earned
-                      ? 'animate-star-pop text-amber-300 fill-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.5)]'
+                      ? `${celebration.enableAnimations ? 'animate-star-pop' : ''} text-amber-300 fill-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.5)]`
                       : 'text-slate-500/45'
                   }`}
                 />
@@ -114,43 +214,102 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
             </div>
           )}
 
-          {newlyUnlockedAchievements.length > 0 && (
+          {celebration.showAchievementBanner && celebration.achievementSummary && (
             <div
               data-testid="ball-victory-achievements-unlocked"
-              className="w-full rounded-2xl bg-purple-500/15 border border-purple-300/35 px-3.5 py-2.5 flex items-center justify-center gap-2 text-xs text-purple-100"
+              className={`w-full rounded-2xl bg-purple-950/65 backdrop-blur-sm border border-purple-300/40 px-3 py-2 flex items-center justify-center gap-2 text-xs text-purple-100 leading-snug ${
+                celebration.enableAnimations
+                  ? 'victory-card-shimmer animate-victory-badge-enter'
+                  : ''
+              }`}
             >
-              <Award className="w-4 h-4 text-amber-300 shrink-0" />
+              <Award className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
               <span>
                 Achievement Unlocked:{' '}
                 <strong className="font-semibold text-white">
-                  {formatAchievementUnlockSummary(newlyUnlockedAchievements)}
+                  {celebration.achievementSummary}
                 </strong>
               </span>
             </div>
           )}
         </div>
 
+        {celebration.showPerfectBanner && celebration.perfectHeadline && (
+          <div
+            role="status"
+            data-testid="ball-victory-perfect-badge"
+            className={`w-full rounded-2xl bg-amber-950/60 backdrop-blur-sm border border-amber-300/50 px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-amber-100 leading-snug ${
+              celebration.enableAnimations
+                ? 'victory-card-shimmer animate-victory-badge-enter'
+                : ''
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+            <span>
+              {celebration.perfectHeadline} (3★ · No Undo, Hint, or Extra Tube)
+            </span>
+          </div>
+        )}
+
+        {celebration.showRecordBanner && celebration.recordBannerText && (
+          <div
+            role="status"
+            data-testid="ball-victory-personal-record"
+            className={`w-full rounded-2xl bg-emerald-950/60 backdrop-blur-sm border border-emerald-300/45 px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-100 leading-snug ${
+              celebration.enableAnimations
+                ? 'victory-card-shimmer animate-victory-badge-enter'
+                : ''
+            }`}
+          >
+            <Trophy className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+            <span>{celebration.recordBannerText}</span>
+          </div>
+        )}
+
         {/* Move Stats */}
-        <div className="grid grid-cols-3 gap-2.5 text-center">
-          <div className="glass-panel-subtle rounded-2xl p-3">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="glass-panel-subtle rounded-2xl py-2 px-2.5">
             <div className="text-[11px] text-slate-300/90">Moves</div>
-            <div className="font-mono-num text-lg font-bold text-white mt-0.5">
+            <div className="font-mono-num text-base font-bold text-white mt-0.5">
               {movesUsed}
             </div>
           </div>
-          <div className="glass-panel-subtle rounded-2xl p-3">
-            <div className="text-[11px] text-slate-300/90">Best</div>
-            <div className="font-mono-num text-lg font-bold text-emerald-300 mt-0.5">
+          <div className="glass-panel-subtle rounded-2xl py-2 px-2.5">
+            <div className="text-[11px] text-slate-300/90">Best Moves</div>
+            <div className="font-mono-num text-base font-bold text-emerald-300 mt-0.5">
               {bestMoves ?? movesUsed}
             </div>
           </div>
-          <div className="glass-panel-subtle rounded-2xl p-3">
+          <div className="glass-panel-subtle rounded-2xl py-2 px-2.5">
             <div className="text-[11px] text-slate-300/90">Target Par</div>
-            <div className="font-mono-num text-lg font-bold text-purple-300 mt-0.5">
+            <div className="font-mono-num text-base font-bold text-purple-300 mt-0.5">
               {parMoves}
             </div>
           </div>
         </div>
+
+        {(completionTimeSeconds !== null || bestTimeSeconds !== null) && (
+          <div
+            data-testid="ball-victory-time-stats"
+            className="grid grid-cols-2 gap-2 text-center"
+          >
+            <div className="glass-panel-subtle rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-300/90 inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-purple-300 shrink-0" aria-hidden="true" />
+                Clear Time
+              </span>
+              <span className="font-mono-num text-sm font-bold text-white">
+                {formatDurationSeconds(completionTimeSeconds)}
+              </span>
+            </div>
+            <div className="glass-panel-subtle rounded-2xl px-3 py-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-300/90">Best Time</span>
+              <span className="font-mono-num text-sm font-bold text-emerald-300">
+                {formatDurationSeconds(bestTimeSeconds ?? completionTimeSeconds)}
+              </span>
+            </div>
+          </div>
+        )}
 
         {starsEarned < 3 && (
           <div
@@ -164,6 +323,18 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           </div>
         )}
 
+        {!perfectEarnedThisRun && !alreadyPerfect && starsEarned === 3 && perfectMissedReasons.length > 0 && (
+          <div
+            data-testid="ball-victory-perfect-tip"
+            className="rounded-2xl bg-white/[0.04] border border-white/12 px-3.5 py-2.5 text-xs text-slate-200/90 leading-relaxed flex items-start gap-2"
+          >
+            <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Perfect Badge missed: {perfectMissedReasons.join(', ')}. Replay with 3★ and no Undo, Hint, or Extra Tube to earn it.
+            </span>
+          </div>
+        )}
+
         {!nextLevelPlayable && nextLevelNumber !== null && (
           <div className="rounded-2xl bg-purple-500/10 border border-purple-400/25 px-3.5 py-2.5 text-xs text-purple-100/90 leading-relaxed">
             Level {nextLevelNumber} is unlocked in Level Selection.
@@ -171,7 +342,7 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
         )}
 
         {/* Actions */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {nextLevelPlayable && nextLevelNumber !== null ? (
             <GameButton
               variant="violet"
@@ -194,7 +365,7 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
             </GameButton>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <GameButton variant="secondary" fullWidth onClick={onReplay}>
               <RotateCcw className="w-4 h-4" />
               <span>{starsEarned < 3 ? 'Replay for 3★' : 'Replay'}</span>
@@ -213,12 +384,29 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
             )}
           </div>
 
-          {nextLevelPlayable && (
-            <GameButton variant="ghost" fullWidth onClick={onReturnMainMenu}>
-              <Home className="w-4 h-4" />
-              <span>Main Menu</span>
-            </GameButton>
-          )}
+          <div className={nextLevelPlayable && onToggleFavorite ? 'grid grid-cols-2 gap-2' : 'space-y-2'}>
+            {onToggleFavorite && (
+              <GameButton
+                variant="secondary"
+                fullWidth
+                onClick={onToggleFavorite}
+                aria-pressed={isFavorited}
+                data-testid="ball-victory-favorite-btn"
+              >
+                <Heart
+                  className={`w-4 h-4 shrink-0 ${isFavorited ? 'fill-rose-400 text-rose-300' : ''}`}
+                />
+                <span>{isFavorited ? 'Favorited' : 'Save Favorite'}</span>
+              </GameButton>
+            )}
+
+            {nextLevelPlayable && (
+              <GameButton variant="ghost" fullWidth onClick={onReturnMainMenu}>
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Main Menu</span>
+              </GameButton>
+            )}
+          </div>
         </div>
       </div>
     </ModalDialog>

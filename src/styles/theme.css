@@ -14,11 +14,139 @@
     --surface-glass-strong: rgba(23, 29, 64, 0.92);
     --border-glass: rgba(255, 255, 255, 0.10);
     --border-glass-highlight: rgba(255, 255, 255, 0.20);
+
+    --theme-bg-start: #070b1a;
+    --theme-bg-mid: #0d1330;
+    --theme-bg-end: #150f32;
+    --theme-glow-1: rgba(99, 102, 241, 0.17);
+    --theme-glow-2: rgba(168, 85, 247, 0.14);
+    --theme-glow-3: rgba(14, 165, 233, 0.10);
+    --theme-glass-top: rgba(24, 30, 66, 0.88);
+    --theme-glass-bottom: rgba(13, 18, 44, 0.84);
+    --theme-glass-subtle-top: rgba(20, 26, 58, 0.72);
+    --theme-glass-subtle-bottom: rgba(13, 18, 44, 0.68);
+  }
+
+  :root[data-theme="indigo_prism"] {
+    --theme-bg-start: #070b1a;
+    --theme-bg-mid: #0d1330;
+    --theme-bg-end: #150f32;
+    --theme-glow-1: rgba(99, 102, 241, 0.17);
+    --theme-glow-2: rgba(168, 85, 247, 0.14);
+    --theme-glow-3: rgba(14, 165, 233, 0.10);
+    --theme-glass-top: rgba(24, 30, 66, 0.88);
+    --theme-glass-bottom: rgba(13, 18, 44, 0.84);
+    --theme-glass-subtle-top: rgba(20, 26, 58, 0.72);
+    --theme-glass-subtle-bottom: rgba(13, 18, 44, 0.68);
+  }
+
+  :root[data-theme="cyan_aqua"] {
+    --theme-bg-start: #061320;
+    --theme-bg-mid: #0b2236;
+    --theme-bg-end: #0b1930;
+    --theme-glow-1: rgba(56, 189, 248, 0.18);
+    --theme-glow-2: rgba(45, 212, 191, 0.13);
+    --theme-glow-3: rgba(14, 165, 233, 0.11);
+    --theme-glass-top: rgba(14, 38, 60, 0.88);
+    --theme-glass-bottom: rgba(9, 22, 38, 0.85);
+    --theme-glass-subtle-top: rgba(12, 32, 52, 0.72);
+    --theme-glass-subtle-bottom: rgba(8, 20, 35, 0.68);
+  }
+
+  :root[data-theme="violet_pulse"] {
+    --theme-bg-start: #100822;
+    --theme-bg-mid: #1c103a;
+    --theme-bg-end: #210d33;
+    --theme-glow-1: rgba(192, 132, 252, 0.18);
+    --theme-glow-2: rgba(232, 121, 249, 0.14);
+    --theme-glow-3: rgba(139, 92, 246, 0.12);
+    --theme-glass-top: rgba(38, 22, 68, 0.88);
+    --theme-glass-bottom: rgba(22, 13, 44, 0.85);
+    --theme-glass-subtle-top: rgba(32, 18, 58, 0.72);
+    --theme-glass-subtle-bottom: rgba(20, 12, 40, 0.68);
+  }
+
+  :root[data-theme="emerald_mint"] {
+    --theme-bg-start: #051514;
+    --theme-bg-mid: #0a2626;
+    --theme-bg-end: #091b27;
+    --theme-glow-1: rgba(52, 211, 153, 0.16);
+    --theme-glow-2: rgba(45, 212, 191, 0.13);
+    --theme-glow-3: rgba(56, 189, 248, 0.09);
+    --theme-glass-top: rgba(14, 42, 44, 0.88);
+    --theme-glass-bottom: rgba(9, 25, 28, 0.85);
+    --theme-glass-subtle-top: rgba(12, 36, 38, 0.72);
+    --theme-glass-subtle-bottom: rgba(8, 22, 26, 0.68);
+  }
+
+  :root[data-theme="amber_gold"] {
+    --theme-bg-start: #140e07;
+    --theme-bg-mid: #25180c;
+    --theme-bg-end: #1b1114;
+    --theme-glow-1: rgba(251, 191, 36, 0.16);
+    --theme-glow-2: rgba(249, 115, 22, 0.13);
+    --theme-glow-3: rgba(245, 158, 11, 0.10);
+    --theme-glass-top: rgba(44, 30, 18, 0.88);
+    --theme-glass-bottom: rgba(24, 17, 12, 0.86);
+    --theme-glass-subtle-top: rgba(38, 26, 15, 0.72);
+    --theme-glass-subtle-bottom: rgba(22, 15, 10, 0.68);
+  }
+
+  :root[data-theme="ocean"] {
+    --theme-bg-start: #041422;
+    --theme-bg-mid: #07233b;
+    --theme-bg-end: #051b2d;
+    --theme-glow-1: rgba(14, 165, 233, 0.24);
+    --theme-glow-2: rgba(6, 182, 212, 0.16);
+    --theme-glow-3: rgba(2, 132, 199, 0.14);
+    --theme-glass-top: rgba(10, 38, 62, 0.88);
+    --theme-glass-bottom: rgba(6, 22, 38, 0.86);
+    --theme-glass-subtle-top: rgba(9, 32, 54, 0.72);
+    --theme-glass-subtle-bottom: rgba(6, 20, 34, 0.68);
+  }
+
+  :root[data-theme="galaxy"] {
+    --theme-bg-start: #090418;
+    --theme-bg-mid: #190b34;
+    --theme-bg-end: #110829;
+    --theme-glow-1: rgba(168, 85, 247, 0.24);
+    --theme-glow-2: rgba(236, 72, 153, 0.16);
+    --theme-glow-3: rgba(99, 102, 241, 0.15);
+    --theme-glass-top: rgba(34, 18, 64, 0.88);
+    --theme-glass-bottom: rgba(18, 10, 38, 0.86);
+    --theme-glass-subtle-top: rgba(28, 15, 54, 0.72);
+    --theme-glass-subtle-bottom: rgba(16, 9, 34, 0.68);
+  }
+
+  :root[data-theme="sunset"] {
+    --theme-bg-start: #170812;
+    --theme-bg-mid: #2b1222;
+    --theme-bg-end: #22101a;
+    --theme-glow-1: rgba(251, 113, 133, 0.22);
+    --theme-glow-2: rgba(251, 146, 60, 0.17);
+    --theme-glow-3: rgba(244, 63, 94, 0.13);
+    --theme-glass-top: rgba(50, 22, 38, 0.88);
+    --theme-glass-bottom: rgba(28, 13, 22, 0.86);
+    --theme-glass-subtle-top: rgba(42, 18, 32, 0.72);
+    --theme-glass-subtle-bottom: rgba(24, 11, 20, 0.68);
+  }
+
+  :root[data-theme="emerald"] {
+    --theme-bg-start: #041612;
+    --theme-bg-mid: #082920;
+    --theme-bg-end: #061f1a;
+    --theme-glow-1: rgba(16, 185, 129, 0.22);
+    --theme-glow-2: rgba(52, 211, 153, 0.15);
+    --theme-glow-3: rgba(5, 150, 105, 0.14);
+    --theme-glass-top: rgba(12, 46, 36, 0.88);
+    --theme-glass-bottom: rgba(7, 26, 21, 0.86);
+    --theme-glass-subtle-top: rgba(10, 38, 30, 0.72);
+    --theme-glass-subtle-bottom: rgba(6, 23, 19, 0.68);
   }
 
   html {
     font-family: var(--font-sans);
-    background-color: var(--bg-navy);
+    background-color: var(--theme-bg-start);
     color: #f1f5f9;
     min-height: 100%;
     overflow-x: clip;
@@ -29,7 +157,7 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: var(--bg-navy);
+    background-color: var(--theme-bg-start);
     color: #f1f5f9;
     min-height: 100%;
     overflow-x: clip;
@@ -67,19 +195,20 @@
   }
 }
 
-/* Restrained deep navy + indigo puzzle canvas */
+/* Atmospheric theme-aware puzzle canvas */
 .app-backdrop {
   overflow-x: clip;
   background:
-    radial-gradient(900px 500px at 12% -8%, rgba(99, 102, 241, 0.16), transparent 62%),
-    radial-gradient(760px 480px at 88% 8%, rgba(168, 85, 247, 0.14), transparent 64%),
-    radial-gradient(640px 420px at 50% 102%, rgba(14, 165, 233, 0.10), transparent 66%),
-    linear-gradient(170deg, #070b1a 0%, #0d1330 52%, #150f32 100%);
+    radial-gradient(900px 500px at 12% -8%, var(--theme-glow-1), transparent 62%),
+    radial-gradient(760px 480px at 88% 8%, var(--theme-glow-2), transparent 64%),
+    radial-gradient(640px 420px at 50% 102%, var(--theme-glow-3), transparent 66%),
+    linear-gradient(170deg, var(--theme-bg-start) 0%, var(--theme-bg-mid) 52%, var(--theme-bg-end) 100%);
+  transition: background 240ms ease;
 }
 
 /* Crisp elevated panel surface with restrained glass blur */
 .glass-panel {
-  background: linear-gradient(165deg, rgba(24, 30, 66, 0.88) 0%, rgba(13, 18, 44, 0.84) 100%);
+  background: linear-gradient(165deg, var(--theme-glass-top) 0%, var(--theme-glass-bottom) 100%);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
@@ -89,7 +218,7 @@
 }
 
 .glass-panel-subtle {
-  background: linear-gradient(165deg, rgba(20, 26, 58, 0.72) 0%, rgba(13, 18, 44, 0.68) 100%);
+  background: linear-gradient(165deg, var(--theme-glass-subtle-top) 0%, var(--theme-glass-subtle-bottom) 100%);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
@@ -356,6 +485,88 @@
 
 .animate-loading-orb-alt {
   animation: loading-orb-float-alt 1.45s ease-in-out 0.18s infinite;
+}
+
+/* M16 Phase 6 — Compositor-only premium victory celebration effects */
+@keyframes victory-confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.85);
+  }
+  12% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--vc-drift, 24px), 290px, 0) rotate(var(--vc-rot, 240deg)) scale(0.7);
+  }
+}
+
+.victory-confetti-particle {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation-name: victory-confetti-fall;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+  animation-iteration-count: 1;
+}
+
+@keyframes victory-ring-burst {
+  0% {
+    opacity: 0.82;
+    transform: scale(0.82);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.62);
+  }
+}
+
+.animate-victory-ring {
+  animation: victory-ring-burst 860ms cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+@keyframes victory-badge-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-victory-badge-enter {
+  animation: victory-badge-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes victory-shimmer-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+.victory-card-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.victory-card-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.16) 50%, transparent 100%);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: victory-shimmer-sweep 920ms ease-out 260ms 1 forwards;
+  pointer-events: none;
 }
 
 .reduce-motion *,

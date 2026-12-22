@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { soundService } from '../audio/soundService';
 import { AchievementShowcase } from '../components/profile/AchievementShowcase';
+import { PersonalRecordsPanel } from '../components/profile/PersonalRecordsPanel';
 import {
   AvatarSvgArtwork,
   DisplayBadgeIcon,
@@ -32,6 +33,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   FRAME_DEFINITIONS,
   getCosmeticLookups,
+  getCosmeticUnlockProgress,
   getUnlockedCosmeticsSummary,
   MAX_EQUIPPED_BADGES,
   resolveCustomizationWithUnlocks,
@@ -39,6 +41,7 @@ import {
   TITLE_DEFINITIONS,
   validateDisplayName,
 } from '../profile/profileCustomization';
+import { applyDocumentTheme } from '../profile/themeService';
 import { computeProfileStatisticsSummary } from '../profile/profileStatistics';
 import type {
   PlayerProfile,
@@ -46,7 +49,7 @@ import type {
 } from '../types/profile';
 import { formatNumber, formatPlayTime } from '../utils/format';
 
-type ProfileTab = 'overview' | 'achievements' | 'customize';
+type ProfileTab = 'overview' | 'records' | 'achievements' | 'customize';
 type CustomizeCategory =
   | 'avatar'
   | 'frame'
@@ -57,6 +60,8 @@ type CustomizeCategory =
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
+  initialTab?: ProfileTab;
+  initialCustomizeCategory?: CustomizeCategory;
   onBack: () => void;
   onUpdateDisplayName: (name: string) => {
     ok: boolean;
@@ -95,13 +100,16 @@ function customizationsEqual(
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   profile,
+  initialTab = 'overview',
+  initialCustomizeCategory = 'avatar',
   onBack,
   onUpdateDisplayName,
   onUpdateCustomization,
 }) => {
-  const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
-  const [customizeCategory, setCustomizeCategory] =
-    useState<CustomizeCategory>('avatar');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
+  const [customizeCategory, setCustomizeCategory] = useState<CustomizeCategory>(
+    initialCustomizeCategory,
+  );
 
   // Nickname Editor State
   const [editingName, setEditingName] = useState(false);
@@ -124,8 +132,46 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [profile.displayName]);
 
   useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialCustomizeCategory) {
+      setCustomizeCategory(initialCustomizeCategory);
+    }
+  }, [initialCustomizeCategory]);
+
+  useEffect(() => {
     setPreviewCustomization(equippedCustomization);
   }, [equippedCustomization]);
+
+  // Live full-app backdrop preview when exploring themes; always restores equipped theme on exit/tab change.
+  const equippedTheme = useMemo(
+    () => getCosmeticLookups(equippedCustomization).theme,
+    [equippedCustomization],
+  );
+  const previewTheme = useMemo(
+    () => getCosmeticLookups(previewCustomization).theme,
+    [previewCustomization],
+  );
+
+  useEffect(() => {
+    if (activeTab === 'customize' && customizeCategory === 'theme') {
+      applyDocumentTheme(previewTheme.id, previewTheme.themeColorHex);
+      return () => {
+        applyDocumentTheme(equippedTheme.id, equippedTheme.themeColorHex);
+      };
+    }
+    applyDocumentTheme(equippedTheme.id, equippedTheme.themeColorHex);
+    return undefined;
+  }, [
+    activeTab,
+    customizeCategory,
+    previewTheme.id,
+    previewTheme.themeColorHex,
+    equippedTheme.id,
+    equippedTheme.themeColorHex,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -544,7 +590,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <div
           role="tablist"
           aria-label="Profile sections"
-          className="grid grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl glass-panel-subtle"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 p-1.5 rounded-2xl glass-panel-subtle"
         >
           {(
             [
@@ -553,6 +599,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 mobileLabel: 'Overview',
                 desktopLabel: 'Overview & Stats',
                 icon: <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />,
+              },
+              {
+                id: 'records',
+                mobileLabel: 'Records',
+                desktopLabel: 'Records',
+                icon: <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />,
               },
               {
                 id: 'achievements',
@@ -624,8 +676,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <span>{formatNumber(stats.totalStarsEarned)}</span>
                   <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
                 </div>
-                <div className="font-mono-num text-[11px] text-slate-300/70">
-                  {formatNumber(stats.totalThreeStarClears)} three-star clears
+                <div
+                  data-testid="stat-total-perfect"
+                  className="font-mono-num text-[11px] text-slate-300/70 flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+                >
+                  <span className="whitespace-nowrap">
+                    {formatNumber(stats.totalThreeStarClears)} 3★
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap text-amber-200/90">
+                    {formatNumber(stats.totalPerfectClears)} perfect
+                  </span>
                 </div>
               </GlassPanel>
 
@@ -712,6 +773,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                       {formatNumber(stats.waterThreeStarClears)}
                     </dd>
                   </div>
+                  <div className="col-span-2">
+                    <dt className="text-slate-400 text-xs">Perfect Badges</dt>
+                    <dd
+                      data-testid="stat-water-perfect"
+                      className="font-mono-num font-semibold text-amber-200"
+                    >
+                      {formatNumber(stats.waterPerfectClears)}
+                    </dd>
+                  </div>
                 </dl>
               </GlassPanel>
 
@@ -762,6 +832,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <dt className="text-slate-400 text-xs">3★ Clears</dt>
                     <dd className="font-mono-num font-semibold text-emerald-300">
                       {formatNumber(stats.ballThreeStarClears)}
+                    </dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-slate-400 text-xs">Perfect Badges</dt>
+                    <dd
+                      data-testid="stat-ball-perfect"
+                      className="font-mono-num font-semibold text-amber-200"
+                    >
+                      {formatNumber(stats.ballPerfectClears)}
                     </dd>
                   </div>
                 </dl>
@@ -822,7 +901,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
         )}
 
-        {/* TAB 2: ACHIEVEMENT SHOWCASE */}
+        {/* TAB 2: PERSONAL BEST RECORDS */}
+        {activeTab === 'records' && (
+          <div data-testid="profile-records-panel">
+            <PersonalRecordsPanel profile={profile} />
+          </div>
+        )}
+
+        {/* TAB 3: ACHIEVEMENT SHOWCASE */}
         {activeTab === 'achievements' && (
           <div data-testid="profile-achievements-panel">
             <AchievementShowcase profile={profile} compactHeader />
@@ -1046,61 +1132,118 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
             {/* Accent Themes */}
             {customizeCategory === 'theme' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {THEME_DEFINITIONS.map((theme) => {
-                  const unlocked = unlockedSummary.unlockedThemeIds.includes(theme.id);
-                  const selected = previewCustomization.themeId === theme.id;
-                  const equipped = equippedCustomization.themeId === theme.id;
-                  return (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      data-testid={`cosmetic-theme-${theme.id}`}
-                      onClick={() => {
-                        soundService.play('tap');
-                        setPreviewCustomization((prev) => ({
-                          ...prev,
-                          themeId: theme.id,
-                        }));
-                        setPreviewStatusNote(
-                          unlocked ? null : `Locked · ${theme.unlockLabel}`,
-                        );
-                      }}
-                      className={`text-left rounded-2xl p-4 border flex items-center gap-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                        selected
-                          ? 'bg-indigo-500/20 border-indigo-300/50'
-                          : 'bg-white/5 border-white/10 hover:bg-white/8'
-                      } ${!unlocked ? 'opacity-75' : ''}`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="w-9 h-9 rounded-xl border border-white/25 shrink-0"
-                        style={{ backgroundColor: theme.swatchHex }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-display font-bold text-sm text-white truncate">
-                            {theme.name}
-                          </span>
-                          <span className="text-[11px] font-semibold shrink-0 text-slate-300">
-                            {!unlocked ? (
-                              <Lock className="w-3.5 h-3.5 text-slate-400" />
-                            ) : equipped ? (
-                              <span className="text-emerald-300">Equipped</span>
-                            ) : selected ? (
-                              <span className="text-indigo-200">Preview</span>
-                            ) : (
-                              'Unlocked'
-                            )}
-                          </span>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <span className="text-xs text-slate-300/80">
+                    Tap any theme to preview it live across the entire game. Puzzle colors stay vivid on every backdrop.
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-300/90 shrink-0 tabular-nums">
+                    {unlockedSummary.unlockedThemeIds.length} / {THEME_DEFINITIONS.length} unlocked
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {THEME_DEFINITIONS.map((theme) => {
+                    const unlocked = unlockedSummary.unlockedThemeIds.includes(theme.id);
+                    const selected = previewCustomization.themeId === theme.id;
+                    const equipped = equippedCustomization.themeId === theme.id;
+                    const progress = getCosmeticUnlockProgress(theme.unlockRule, profile);
+                    const progressPercent = Math.round(
+                      (progress.current / progress.target) * 100,
+                    );
+
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        data-testid={`cosmetic-theme-${theme.id}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          soundService.play('tap');
+                          setPreviewCustomization((prev) => ({
+                            ...prev,
+                            themeId: theme.id,
+                          }));
+                          setPreviewStatusNote(
+                            unlocked
+                              ? null
+                              : `Locked · ${theme.unlockLabel} (${progress.current}/${progress.target})`,
+                          );
+                        }}
+                        className={`text-left rounded-2xl p-3.5 border space-y-2.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                          selected
+                            ? 'bg-white/10 border-white/40 ring-1 ring-white/20'
+                            : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07]'
+                        }`}
+                      >
+                        {/* Mini-scene theme preview */}
+                        <div
+                          className={`relative h-16 rounded-xl border border-white/15 overflow-hidden p-2.5 flex flex-col justify-between ${theme.previewBackdropClass}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="w-3.5 h-3.5 rounded-full border border-white/45 shadow-sm shrink-0"
+                              style={{ backgroundColor: theme.swatchHex }}
+                            />
+                            <div className="flex items-center gap-1" aria-hidden="true">
+                              <span className="w-2 h-2 rounded-full bg-rose-400/90" />
+                              <span className="w-2 h-2 rounded-full bg-sky-400/90" />
+                              <span className="w-2 h-2 rounded-full bg-amber-300/90" />
+                            </div>
+                          </div>
+                          <div className="space-y-1.5" aria-hidden="true">
+                            <div className="h-2.5 w-2/3 rounded-md bg-white/12 border border-white/10" />
+                            <div className="h-1.5 w-full rounded-full bg-white/12 overflow-hidden">
+                              <div className={`h-full w-3/4 rounded-full ${theme.xpBarClass}`} />
+                            </div>
+                          </div>
                         </div>
-                        <p className="text-xs text-slate-300/80 mt-0.5">
-                          {unlocked ? theme.description : theme.unlockLabel}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
+
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-sm text-white truncate">
+                              {theme.name}
+                            </span>
+                            <span className="text-[11px] font-semibold shrink-0 text-slate-300">
+                              {!unlocked ? (
+                                <span className="inline-flex items-center gap-1 text-slate-300/85">
+                                  <Lock className="w-3 h-3 text-slate-400" />
+                                  <span>{selected ? 'Preview' : 'Locked'}</span>
+                                </span>
+                              ) : equipped ? (
+                                <span className="text-emerald-300">Equipped</span>
+                              ) : selected ? (
+                                <span className="text-indigo-200">Preview</span>
+                              ) : (
+                                'Unlocked'
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/80 leading-snug">
+                            {unlocked ? theme.description : theme.unlockLabel}
+                          </p>
+                          {!unlocked && (
+                            <div className="pt-1 flex items-center gap-2">
+                              <div
+                                className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden"
+                                aria-hidden="true"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-white/45 transition-all duration-200"
+                                  style={{ width: `${progressPercent}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] font-semibold text-slate-300/80 tabular-nums shrink-0">
+                                {progress.current}/{progress.target}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

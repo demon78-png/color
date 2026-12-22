@@ -10,6 +10,11 @@ import {
   MAX_EXTRA_BOTTLES_PER_RUN,
   type WaterSortState,
 } from '../game/water-sort/waterSortEngine';
+import {
+  hasAnyIntegrityFlag,
+  sanitizeRunIntegrityFlags,
+  type RunIntegrityFlags,
+} from '../profile/perfectLevels';
 import type { StorageAdapter } from './saveSystem';
 import { PUZZLE_PALETTE, type GameMode, type PuzzleColorId } from '../types/game';
 
@@ -27,6 +32,10 @@ interface BasePersistedRun {
   dateKey?: string;
   capacity: number;
   updatedAtIso: string;
+  /** Optional additive M16 Phase 2 active elapsed milliseconds for the in-progress run */
+  elapsedActiveMs?: number;
+  /** Optional additive M16 Phase 4 run-integrity flags for Perfect Level tracking */
+  runFlags?: RunIntegrityFlags;
 }
 
 export interface PersistedWaterRun extends BasePersistedRun {
@@ -152,6 +161,13 @@ function writeRunMap(adapter: StorageAdapter | null, map: PersistedRunMap): bool
   }
 }
 
+function sanitizeElapsedActiveMs(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
 export function saveActiveWaterRun(
   params: {
     playerId: string;
@@ -160,14 +176,23 @@ export function saveActiveWaterRun(
     dateKey?: string;
     state: WaterSortState;
     updatedAtIso?: string;
+    elapsedActiveMs?: number;
+    runFlags?: RunIntegrityFlags;
   },
   adapter: StorageAdapter | null = getBrowserStorage(),
 ): boolean {
-  const { playerId, slot, seed, dateKey, state, updatedAtIso } = params;
-  if (state.isCompleted || (state.moves === 0 && state.extraBottlesAdded === 0)) {
+  const { playerId, slot, seed, dateKey, state, updatedAtIso, elapsedActiveMs, runFlags } =
+    params;
+  const safeFlags = sanitizeRunIntegrityFlags(runFlags, state.extraBottlesAdded);
+  const dirtyFlags = hasAnyIntegrityFlag(safeFlags);
+  if (
+    state.isCompleted ||
+    (state.moves === 0 && state.extraBottlesAdded === 0 && !dirtyFlags)
+  ) {
     return clearActiveRun(slot, adapter);
   }
   const map = readRunMap(adapter);
+  const safeElapsed = sanitizeElapsedActiveMs(elapsedActiveMs);
   map[slot] = {
     version: 1,
     playerId,
@@ -178,6 +203,8 @@ export function saveActiveWaterRun(
     dateKey,
     capacity: state.capacity,
     updatedAtIso: updatedAtIso ?? new Date().toISOString(),
+    ...(safeElapsed > 0 ? { elapsedActiveMs: safeElapsed } : {}),
+    ...(dirtyFlags ? { runFlags: safeFlags } : {}),
     state: {
       ...state,
       selectedBottleIndex: null,
@@ -194,14 +221,23 @@ export function saveActiveBallRun(
     dateKey?: string;
     state: BallSortState;
     updatedAtIso?: string;
+    elapsedActiveMs?: number;
+    runFlags?: RunIntegrityFlags;
   },
   adapter: StorageAdapter | null = getBrowserStorage(),
 ): boolean {
-  const { playerId, slot, seed, dateKey, state, updatedAtIso } = params;
-  if (state.isCompleted || (state.moves === 0 && state.extraTubesAdded === 0)) {
+  const { playerId, slot, seed, dateKey, state, updatedAtIso, elapsedActiveMs, runFlags } =
+    params;
+  const safeFlags = sanitizeRunIntegrityFlags(runFlags, state.extraTubesAdded);
+  const dirtyFlags = hasAnyIntegrityFlag(safeFlags);
+  if (
+    state.isCompleted ||
+    (state.moves === 0 && state.extraTubesAdded === 0 && !dirtyFlags)
+  ) {
     return clearActiveRun(slot, adapter);
   }
   const map = readRunMap(adapter);
+  const safeElapsed = sanitizeElapsedActiveMs(elapsedActiveMs);
   map[slot] = {
     version: 1,
     playerId,
@@ -212,6 +248,8 @@ export function saveActiveBallRun(
     dateKey,
     capacity: state.capacity,
     updatedAtIso: updatedAtIso ?? new Date().toISOString(),
+    ...(safeElapsed > 0 ? { elapsedActiveMs: safeElapsed } : {}),
+    ...(dirtyFlags ? { runFlags: safeFlags } : {}),
     state: {
       ...state,
       selectedTubeIndex: null,
@@ -262,7 +300,10 @@ export function loadActiveWaterRun(
     return null;
   }
 
-  if (state.moves === 0 && state.extraBottlesAdded === 0) {
+  const dirtyFlags = hasAnyIntegrityFlag(
+    sanitizeRunIntegrityFlags(raw.runFlags, state.extraBottlesAdded),
+  );
+  if (state.moves === 0 && state.extraBottlesAdded === 0 && !dirtyFlags) {
     return null;
   }
 
@@ -370,7 +411,10 @@ export function loadActiveBallRun(
     return null;
   }
 
-  if (state.moves === 0 && state.extraTubesAdded === 0) {
+  const dirtyFlags = hasAnyIntegrityFlag(
+    sanitizeRunIntegrityFlags(raw.runFlags, state.extraTubesAdded),
+  );
+  if (state.moves === 0 && state.extraTubesAdded === 0 && !dirtyFlags) {
     return null;
   }
 
@@ -433,6 +477,60 @@ export function loadActiveBallRun(
     isCompleted: false,
     lastMove: state.lastMove ? { ...state.lastMove } : null,
     extraTubesAdded: state.extraTubesAdded,
+  };
+}
+
+export function loadActiveWaterRunWithMeta(
+  params: {
+    playerId: string;
+    slot: ActiveRunSlot;
+    levelNumber: number;
+    seed: string;
+    dateKey?: string;
+    capacity: number;
+    expectedStartingBottles: readonly (readonly PuzzleColorId[])[];
+  },
+  adapter: StorageAdapter | null = getBrowserStorage(),
+): {
+  state: WaterSortState;
+  elapsedActiveMs: number;
+  runFlags: RunIntegrityFlags;
+} | null {
+  const state = loadActiveWaterRun(params, adapter);
+  if (!state) return null;
+  const map = readRunMap(adapter);
+  const raw = map[params.slot];
+  return {
+    state,
+    elapsedActiveMs: sanitizeElapsedActiveMs(raw?.elapsedActiveMs),
+    runFlags: sanitizeRunIntegrityFlags(raw?.runFlags, state.extraBottlesAdded),
+  };
+}
+
+export function loadActiveBallRunWithMeta(
+  params: {
+    playerId: string;
+    slot: ActiveRunSlot;
+    levelNumber: number;
+    seed: string;
+    dateKey?: string;
+    capacity: number;
+    expectedStartingTubes: readonly (readonly PuzzleColorId[])[];
+  },
+  adapter: StorageAdapter | null = getBrowserStorage(),
+): {
+  state: BallSortState;
+  elapsedActiveMs: number;
+  runFlags: RunIntegrityFlags;
+} | null {
+  const state = loadActiveBallRun(params, adapter);
+  if (!state) return null;
+  const map = readRunMap(adapter);
+  const raw = map[params.slot];
+  return {
+    state,
+    elapsedActiveMs: sanitizeElapsedActiveMs(raw?.elapsedActiveMs),
+    runFlags: sanitizeRunIntegrityFlags(raw?.runFlags, state.extraTubesAdded),
   };
 }
 

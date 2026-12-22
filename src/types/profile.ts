@@ -56,6 +56,25 @@ export interface OnboardingState {
   ballTutorialCompleted: boolean;
 }
 
+export type PersonalRecordMetric = 'fastest_time' | 'fewest_moves' | 'both';
+
+export interface PersonalRecordEntry {
+  id: string;
+  mode: GameMode;
+  levelNumber: number;
+  metric: PersonalRecordMetric;
+  moves: number;
+  timeSeconds: number | null;
+  stars: 1 | 2 | 3;
+  achievedAtIso: string;
+  isFirstRecord?: boolean;
+}
+
+export interface FavoriteLevelsState {
+  water: number[];
+  ball: number[];
+}
+
 export interface PlayerProfile {
   playerId: string;
   displayName: string;
@@ -78,4 +97,8 @@ export interface PlayerProfile {
   xpProgression?: PlayerXpProgressionState;
   customization?: ProfileCustomizationState;
   onboarding?: OnboardingState;
+  /** Optional additive M16 Phase 2 rolling history of recent personal records */
+  recentRecords?: PersonalRecordEntry[];
+  /** Optional additive M16 Phase 3 favorite levels separated by mode */
+  favorites?: FavoriteLevelsState;
 }

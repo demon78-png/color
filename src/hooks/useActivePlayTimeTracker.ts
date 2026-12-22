@@ -4,20 +4,40 @@ interface ActivePlayTimeTrackerOptions {
   /** True only when the player is actively on an unpaused, uncompleted playable board. */
   active: boolean;
   onFlushPlayTime: (deltaSeconds: number) => void;
+  /** Optional starting elapsed ms for the current level run (e.g. resumed active run). */
+  initialRunElapsedMs?: number;
+  /** When this key changes (level switch or restart), the per-run timer resets to initialRunElapsedMs. */
+  runResetKey?: string | number;
 }
 
 /**
  * Tracks active gameplay seconds cleanly in memory and flushes whole-second deltas
  * only on pause, completion, tab hide, page unload, or screen unmount (never per second).
+ *
+ * Also maintains a separate per-run active elapsed millisecond counter (excluding
+ * paused, modal, tutorial, completed, and hidden-tab time) for Personal Best Records.
  */
 export function useActivePlayTimeTracker({
   active,
   onFlushPlayTime,
-}: ActivePlayTimeTrackerOptions): { flushNow: () => void } {
+  initialRunElapsedMs = 0,
+  runResetKey,
+}: ActivePlayTimeTrackerOptions): {
+  flushNow: () => void;
+  getRunElapsedMs: () => number;
+  resetRunTimer: (elapsedMs?: number) => void;
+} {
+  const safeInitialMs =
+    typeof initialRunElapsedMs === 'number' && Number.isFinite(initialRunElapsedMs)
+      ? Math.max(0, Math.floor(initialRunElapsedMs))
+      : 0;
+
   const accumulatedMsRef = useRef(0);
+  const runElapsedMsRef = useRef(safeInitialMs);
   const lastTickMsRef = useRef<number | null>(null);
   const activeRef = useRef(active);
   const flushCallbackRef = useRef(onFlushPlayTime);
+  const prevResetKeyRef = useRef<string | number | undefined>(runResetKey);
 
   activeRef.current = active;
   flushCallbackRef.current = onFlushPlayTime;
@@ -33,9 +53,35 @@ export function useActivePlayTimeTracker({
       (typeof document === 'undefined' || document.visibilityState === 'visible')
     ) {
       accumulatedMsRef.current += boundedDelta;
+      runElapsedMsRef.current += boundedDelta;
     }
     lastTickMsRef.current = now;
   }, []);
+
+  const getRunElapsedMs = useCallback(() => {
+    sampleElapsed();
+    return runElapsedMsRef.current;
+  }, [sampleElapsed]);
+
+  const resetRunTimer = useCallback((elapsedMs: number = 0) => {
+    const safeMs =
+      typeof elapsedMs === 'number' && Number.isFinite(elapsedMs)
+        ? Math.max(0, Math.floor(elapsedMs))
+        : 0;
+    runElapsedMsRef.current = safeMs;
+    if (activeRef.current) {
+      lastTickMsRef.current = Date.now();
+    } else {
+      lastTickMsRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (runResetKey !== undefined && runResetKey !== prevResetKeyRef.current) {
+      prevResetKeyRef.current = runResetKey;
+      resetRunTimer(safeInitialMs);
+    }
+  }, [resetRunTimer, runResetKey, safeInitialMs]);
 
   const flushNow = useCallback(() => {
     sampleElapsed();
@@ -93,5 +139,5 @@ export function useActivePlayTimeTracker({
     };
   }, [flushNow]);
 
-  return { flushNow };
+  return { flushNow, getRunElapsedMs, resetRunTimer };
 }

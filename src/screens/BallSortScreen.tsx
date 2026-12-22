@@ -60,15 +60,27 @@ import {
   type ActiveBallTransfer,
 } from '../game/shared/transferAnimation';
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
+import { elapsedMsToRecordSeconds } from '../profile/personalRecords';
 import {
   clearActiveRun,
-  loadActiveBallRun,
+  loadActiveBallRunWithMeta,
   saveActiveBallRun,
 } from '../storage/activeRunStorage';
 import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { LevelCompletionOutcome } from '../systems/profileManager';
 import { PUZZLE_PALETTE } from '../types/game';
+import { isLevelFavorited } from '../profile/favoriteLevels';
+import {
+  createCleanRunIntegrityFlags,
+  formatDisqualifiedFlagsLabel,
+  hasAnyIntegrityFlag,
+  isRunEligibleForPerfect,
+  markRunIntegrityFlag,
+  sanitizeRunIntegrityFlags,
+  type RunIntegrityFlagKey,
+  type RunIntegrityFlags,
+} from '../profile/perfectLevels';
 import type { PlayerProfile } from '../types/profile';
 
 interface BallSortScreenProps {
@@ -77,11 +89,15 @@ interface BallSortScreenProps {
     levelNumber: number,
     movesUsed: number,
     parMoves: number,
+    completionTimeSeconds?: number | null,
+    runIntegrity?: RunIntegrityFlags | null,
+    extraContainersAdded?: number,
   ) => LevelCompletionOutcome;
   onUseBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   onBuyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
   onRecordPlayTime: (deltaSeconds: number) => void;
   onAdvanceToLevel: (levelNumber: number) => void;
+  onToggleFavoriteLevel?: (levelNumber: number) => { ok: boolean; favorited: boolean };
   onOpenLevelSelect: () => void;
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
@@ -101,6 +117,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   onBuyAndUseBooster,
   onRecordPlayTime,
   onAdvanceToLevel,
+  onToggleFavoriteLevel,
   onOpenLevelSelect,
   onOpenSettings,
   onReturnMainMenu,
@@ -146,9 +163,9 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     levelDef.hasPlayableConfiguration && boardValidation.valid,
   );
 
-  const [{ initialGameState, restoredFromActiveRun }] = useState(() => {
+  const [{ initialGameState, restoredFromActiveRun, initialRunElapsedMs, initialRunFlags }] = useState(() => {
     const restored = isPlayableBoard
-      ? loadActiveBallRun({
+      ? loadActiveBallRunWithMeta({
           playerId: profile.playerId,
           slot: 'ball',
           levelNumber: levelDef.levelNumber,
@@ -158,19 +175,28 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         })
       : null;
 
+    const nextInitialState =
+      restored?.state ??
+      createInitialBallSortState({
+        levelNumber: levelDef.levelNumber,
+        capacity: levelDef.capacity,
+        tubes: levelDef.previewContainers ?? [],
+      });
+
     return {
-      initialGameState:
-        restored ??
-        createInitialBallSortState({
-          levelNumber: levelDef.levelNumber,
-          capacity: levelDef.capacity,
-          tubes: levelDef.previewContainers ?? [],
-        }),
+      initialGameState: nextInitialState,
       restoredFromActiveRun: restored !== null,
+      initialRunElapsedMs: restored?.elapsedActiveMs ?? 0,
+      initialRunFlags: sanitizeRunIntegrityFlags(
+        restored?.runFlags,
+        nextInitialState.extraTubesAdded,
+      ),
     };
   });
 
   const [gameState, setGameState] = useState<BallSortState>(initialGameState);
+  const [runIntegrityFlags, setRunIntegrityFlags] =
+    useState<RunIntegrityFlags>(initialRunFlags);
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
@@ -222,6 +248,20 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   const hintCacheRef = useRef<HintMoveCache<BallSortMove>>(new HintMoveCache(32));
   const gameStateRef = useRef<BallSortState>(gameState);
   gameStateRef.current = gameState;
+  const runIntegrityFlagsRef = useRef<RunIntegrityFlags>(runIntegrityFlags);
+  runIntegrityFlagsRef.current = runIntegrityFlags;
+
+  const markRunFlag = useCallback((flag: RunIntegrityFlagKey) => {
+    const next = markRunIntegrityFlag(runIntegrityFlagsRef.current, flag);
+    runIntegrityFlagsRef.current = next;
+    setRunIntegrityFlags(next);
+  }, []);
+
+  const resetRunFlags = useCallback(() => {
+    const clean = createCleanRunIntegrityFlags();
+    runIntegrityFlagsRef.current = clean;
+    setRunIntegrityFlags(clean);
+  }, []);
 
   const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
 
@@ -276,34 +316,11 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     onCompleteTutorial?.();
   }, [onCompleteTutorial]);
 
-  useEffect(() => {
-    if (!isPlayableBoard) return;
-    const current = gameStateRef.current;
-    if (current.isCompleted) {
-      clearActiveRun('ball');
-      return;
-    }
-    if (current.moves > 0 || current.extraTubesAdded > 0) {
-      saveActiveBallRun({
-        playerId: profile.playerId,
-        slot: 'ball',
-        seed: levelDef.seed,
-        state: current,
-      });
-    } else {
-      clearActiveRun('ball');
-    }
-  }, [
-    gameState.extraTubesAdded,
-    gameState.isCompleted,
-    gameState.moves,
-    gameState.tubes,
-    isPlayableBoard,
-    levelDef.seed,
-    profile.playerId,
-  ]);
-
-  const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
+  const {
+    flushNow: flushPlayTime,
+    getRunElapsedMs,
+    resetRunTimer,
+  } = useActivePlayTimeTracker({
     active:
       isPlayableBoard &&
       !paused &&
@@ -313,7 +330,43 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       !victoryOpen &&
       !gameState.isCompleted,
     onFlushPlayTime: onRecordPlayTime,
+    initialRunElapsedMs,
   });
+
+  useEffect(() => {
+    if (!isPlayableBoard) return;
+    const current = gameStateRef.current;
+    if (current.isCompleted) {
+      clearActiveRun('ball');
+      return;
+    }
+    if (
+      current.moves > 0 ||
+      current.extraTubesAdded > 0 ||
+      hasAnyIntegrityFlag(runIntegrityFlags)
+    ) {
+      saveActiveBallRun({
+        playerId: profile.playerId,
+        slot: 'ball',
+        seed: levelDef.seed,
+        state: current,
+        elapsedActiveMs: getRunElapsedMs(),
+        runFlags: runIntegrityFlags,
+      });
+    } else {
+      clearActiveRun('ball');
+    }
+  }, [
+    gameState.extraTubesAdded,
+    gameState.isCompleted,
+    gameState.moves,
+    gameState.tubes,
+    getRunElapsedMs,
+    isPlayableBoard,
+    levelDef.seed,
+    profile.playerId,
+    runIntegrityFlags,
+  ]);
 
   const loadBoardForLevel = useCallback(
     (targetLevel: number) => {
@@ -329,6 +382,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
       recordedWinForRunRef.current = false;
       purchaseInFlightRef.current = false;
+      resetRunTimer(0);
+      resetRunFlags();
       setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setMovedToIndex(null);
@@ -354,7 +409,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           : `Level ${def.levelNumber} could not be validated cleanly. Retry generation or switch levels.`,
       );
     },
-    [clearTransientTimers],
+    [clearTransientTimers, resetRunFlags, resetRunTimer],
   );
 
   const handleRetryGeneration = async () => {
@@ -368,6 +423,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setOverrideLevelDef(nextDef);
       if (nextDef.hasPlayableConfiguration && nextDef.previewContainers) {
         recordedWinForRunRef.current = false;
+        resetRunTimer(0);
+        resetRunFlags();
         setActiveBallTransfer(null);
         setMovedToIndex(null);
         setGameState(
@@ -543,11 +600,15 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         if (result.state.isCompleted && !recordedWinForRunRef.current) {
           recordedWinForRunRef.current = true;
           clearActiveRun('ball');
+          const completionTimeSeconds = elapsedMsToRecordSeconds(getRunElapsedMs());
           flushPlayTime();
           const outcome = onCompleteLevel(
             levelDef.levelNumber,
             result.state.moves,
             levelDef.parMoves,
+            completionTimeSeconds,
+            runIntegrityFlagsRef.current,
+            result.state.extraTubesAdded,
           );
           setVictoryOutcome(outcome);
           setStatusNote(
@@ -591,6 +652,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     },
     [
       flushPlayTime,
+      getRunElapsedMs,
       isPlayableBoard,
       levelDef.levelNumber,
       levelDef.parMoves,
@@ -607,6 +669,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     clearTransientTimers();
     clearActiveRun('ball');
     recordedWinForRunRef.current = false;
+    resetRunTimer(0);
+    resetRunFlags();
     setMovedToIndex(null);
     setActiveBallTransfer(null);
     setInvalidTubeIndex(null);
@@ -619,7 +683,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     setPaused(false);
     setGameState((prev) => restartBallLevel(prev));
     setStatusNote(`Level ${levelDef.levelNumber} restarted from the beginning.`);
-  }, [clearTransientTimers, levelDef.levelNumber]);
+  }, [clearTransientTimers, levelDef.levelNumber, resetRunFlags, resetRunTimer]);
 
   const handleRequestRestart = () => {
     if (!isPlayableBoard) return;
@@ -645,6 +709,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           return;
         }
       }
+      markRunFlag('undo');
       soundService.play('undo');
       soundService.pulseHaptic('light');
       moveTokenRef.current += 1;
@@ -658,7 +723,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setGameState(undoRes.state);
       setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
     },
-    [onUseBooster],
+    [markRunFlag, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -677,6 +742,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           return;
         }
       }
+      markRunFlag('hint');
       soundService.play('hint');
       soundService.pulseHaptic('light');
       setHintMove({
@@ -687,7 +753,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         `Hint: Move Tube ${suggestion.fromIndex + 1} → Tube ${suggestion.toIndex + 1}.`,
       );
     },
-    [getCachedSuggestedMove, onUseBooster],
+    [getCachedSuggestedMove, markRunFlag, onUseBooster],
   );
 
   const applyExtraTubeAction = useCallback(
@@ -714,6 +780,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       if (!addedRes.added || addedRes.newTubeIndex === null) {
         return;
       }
+      markRunFlag('extra');
       soundService.play('extra_container');
       soundService.pulseHaptic('medium');
       moveTokenRef.current += 1;
@@ -726,7 +793,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         `Extra Tube added (Tube ${addedRes.newTubeIndex + 1}) · Move any top ball inside.`,
       );
     },
-    [onUseBooster],
+    [markRunFlag, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -952,6 +1019,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   const bestMovesDisplay =
     victoryOutcome?.profile.progression.ball.records[activeLevelNumber]?.bestMoves ??
     savedLevelRecord.bestMoves;
+  const bestTimeDisplay =
+    victoryOutcome?.profile.progression.ball.records[activeLevelNumber]?.bestTimeSeconds ??
+    savedLevelRecord.bestTimeSeconds ??
+    null;
   const starPace = getLiveStarPace(gameState.moves, levelDef.parMoves);
   const canAddExtra = canAddExtraTube(gameState).allowed;
   const actionAvailability = useMemo(
@@ -989,6 +1060,23 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     restartConfirmOpen ||
     purchasePromptBooster !== null;
 
+  const isCurrentLevelFavorited = isLevelFavorited(profile, 'ball', levelDef.levelNumber);
+  const perfectEligible = isRunEligibleForPerfect(
+    runIntegrityFlags,
+    gameState.extraTubesAdded,
+  );
+  const perfectStatusLabel = perfectEligible
+    ? `Perfect Badge eligible — clear in ≤ ${levelDef.parMoves} moves with no Undo, Hint, or Extra Tube.`
+    : `Perfect Badge unavailable (${formatDisqualifiedFlagsLabel(
+        runIntegrityFlags,
+        gameState.extraTubesAdded,
+      )}). Restart for a clean run.`;
+  const handleToggleCurrentFavorite = onToggleFavoriteLevel
+    ? () => {
+        onToggleFavoriteLevel(levelDef.levelNumber);
+      }
+    : undefined;
+
   return (
     <div className="flex-1 flex flex-col justify-between">
       <GameHudBar
@@ -999,8 +1087,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         coins={profile.coinBalance}
         masterMuted={profile.settings.masterMuted}
         isFullscreen={isFullscreen}
+        isFavorited={isCurrentLevelFavorited}
         onToggleMute={onToggleMasterMute}
         onToggleFullscreen={onToggleFullscreen}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onOpenPause={() => setPaused(true)}
       />
 
@@ -1098,6 +1188,14 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                     </span>
                   </>
                 )}
+                {savedLevelRecord.completed && savedLevelRecord.perfect && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-200 font-medium" data-testid="ball-board-perfect-badge">
+                      Perfect ✓
+                    </span>
+                  </>
+                )}
               </div>
               <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
@@ -1166,6 +1264,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         movesCount={gameState.moves}
         parMoves={levelDef.parMoves}
         extraUsed={gameState.extraTubesAdded}
+        perfectEligible={perfectEligible}
+        perfectStatusLabel={perfectStatusLabel}
+        isFavorited={isCurrentLevelFavorited}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onResume={() => setPaused(false)}
         onRestartPreview={handleRequestRestart}
         onOpenLevelSelect={() => {
@@ -1238,6 +1340,11 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         movesUsed={gameState.moves}
         parMoves={levelDef.parMoves}
         bestMoves={bestMovesDisplay}
+        completionTimeSeconds={victoryOutcome?.completionTimeSeconds ?? null}
+        bestTimeSeconds={bestTimeDisplay}
+        isNewBestMoves={Boolean(victoryOutcome?.isNewBestMoves)}
+        isNewBestTime={Boolean(victoryOutcome?.isNewBestTime)}
+        isFirstRecord={Boolean(victoryOutcome?.isFirstRecord)}
         starsEarned={victoryOutcome?.starsEarned ?? 1}
         coinsAwarded={victoryOutcome?.coinsAwarded ?? 0}
         firstClearCoinsAwarded={victoryOutcome?.firstClearCoinsAwarded ?? 0}
@@ -1246,6 +1353,13 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         leveledUp={victoryOutcome?.leveledUp ?? false}
         currentLevel={victoryOutcome?.currentLevel}
         newlyUnlockedAchievements={victoryOutcome?.newlyUnlockedAchievements}
+        perfectEarnedThisRun={Boolean(victoryOutcome?.perfectEarnedThisRun)}
+        isNewlyPerfect={Boolean(victoryOutcome?.isNewlyPerfect)}
+        alreadyPerfect={Boolean(victoryOutcome?.alreadyPerfect)}
+        perfectMissedReasons={victoryOutcome?.perfectMissedReasons}
+        isFavorited={isCurrentLevelFavorited}
+        reducedMotion={reducedMotion}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onNextLevel={handleNextLevel}
         onReplay={executeRestart}
         onDismiss={() => setVictoryOpen(false)}

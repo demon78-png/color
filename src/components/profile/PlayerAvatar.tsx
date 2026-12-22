@@ -6,6 +6,7 @@ import {
   Flame,
   FlaskConical,
   Orbit,
+  ShieldCheck,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -204,6 +205,8 @@ export const DisplayBadgeIcon: React.FC<{
       return <Crown className={className} />;
     case 'calendar':
       return <Calendar className={className} />;
+    case 'shield_check':
+      return <ShieldCheck className={className} />;
     case 'sparkles':
     default:
       return <Sparkles className={className} />;

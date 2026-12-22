@@ -85,6 +85,7 @@ export type CosmeticUnlockRule =
   | { type: 'ball_levels'; count: number }
   | { type: 'total_stars'; count: number }
   | { type: 'three_star_clears'; count: number }
+  | { type: 'perfect_levels'; count: number }
   | { type: 'daily_completed'; count: number }
   | { type: 'daily_best_streak'; count: number }
   | { type: 'achievement_count'; count: number }
@@ -117,6 +118,8 @@ export interface ThemeItem extends CosmeticBaseItem {
   accentTextClass: string;
   panelRingClass: string;
   swatchHex: string;
+  previewBackdropClass: string;
+  themeColorHex: string;
 }
 
 export interface TitleItem extends CosmeticBaseItem {
@@ -132,7 +135,8 @@ export interface DisplayBadgeItem extends CosmeticBaseItem {
     | 'flask'
     | 'crown'
     | 'sparkles'
-    | 'calendar';
+    | 'calendar'
+    | 'shield_check';
   tintClass: string;
 }
 
@@ -327,6 +331,9 @@ export const THEME_DEFINITIONS: ThemeItem[] = [
     accentTextClass: 'text-indigo-300',
     panelRingClass: 'border-indigo-400/25',
     swatchHex: '#6366f1',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_12%,rgba(99,102,241,0.48),transparent_58%),radial-gradient(circle_at_88%_22%,rgba(168,85,247,0.34),transparent_56%),linear-gradient(160deg,#070b1a_0%,#0d1330_56%,#150f32_100%)]',
+    themeColorHex: '#070b1a',
   },
   {
     id: 'cyan_aqua',
@@ -338,6 +345,9 @@ export const THEME_DEFINITIONS: ThemeItem[] = [
     accentTextClass: 'text-sky-300',
     panelRingClass: 'border-sky-400/30',
     swatchHex: '#38bdf8',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_12%,rgba(56,189,248,0.45),transparent_58%),radial-gradient(circle_at_88%_26%,rgba(45,212,191,0.32),transparent_56%),linear-gradient(160deg,#061320_0%,#0b2236_56%,#0b1930_100%)]',
+    themeColorHex: '#061320',
   },
   {
     id: 'violet_pulse',
@@ -349,6 +359,9 @@ export const THEME_DEFINITIONS: ThemeItem[] = [
     accentTextClass: 'text-purple-300',
     panelRingClass: 'border-purple-400/30',
     swatchHex: '#c084fc',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_14%,rgba(192,132,252,0.46),transparent_58%),radial-gradient(circle_at_86%_24%,rgba(232,121,249,0.30),transparent_56%),linear-gradient(160deg,#100822_0%,#1c103a_56%,#210d33_100%)]',
+    themeColorHex: '#100822',
   },
   {
     id: 'emerald_mint',
@@ -360,6 +373,9 @@ export const THEME_DEFINITIONS: ThemeItem[] = [
     accentTextClass: 'text-emerald-300',
     panelRingClass: 'border-emerald-400/30',
     swatchHex: '#34d399',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_12%,rgba(52,211,153,0.42),transparent_58%),radial-gradient(circle_at_86%_24%,rgba(45,212,191,0.30),transparent_56%),linear-gradient(160deg,#051514_0%,#0a2626_56%,#091b27_100%)]',
+    themeColorHex: '#051514',
   },
   {
     id: 'amber_gold',
@@ -371,6 +387,65 @@ export const THEME_DEFINITIONS: ThemeItem[] = [
     accentTextClass: 'text-amber-200',
     panelRingClass: 'border-amber-300/35',
     swatchHex: '#fbbf24',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_14%,rgba(251,191,36,0.42),transparent_58%),radial-gradient(circle_at_86%_26%,rgba(249,115,22,0.28),transparent_56%),linear-gradient(160deg,#140e07_0%,#25180c_56%,#1b1114_100%)]',
+    themeColorHex: '#140e07',
+  },
+  {
+    id: 'ocean',
+    name: 'Ocean',
+    description: 'Deep abyssal marine glass with luminous cerulean currents.',
+    unlockRule: { type: 'water_levels', count: 3 },
+    unlockLabel: 'Complete 3 Water Sort Levels',
+    xpBarClass: 'bg-gradient-to-r from-sky-400 via-blue-400 to-cyan-300',
+    accentTextClass: 'text-sky-300',
+    panelRingClass: 'border-sky-400/35',
+    swatchHex: '#0ea5e9',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_16%_14%,rgba(14,165,233,0.52),transparent_56%),radial-gradient(circle_at_86%_28%,rgba(6,182,212,0.34),transparent_56%),radial-gradient(circle_at_48%_100%,rgba(2,132,199,0.28),transparent_60%),linear-gradient(160deg,#041422_0%,#07233b_52%,#051b2d_100%)]',
+    themeColorHex: '#041422',
+  },
+  {
+    id: 'galaxy',
+    name: 'Galaxy',
+    description: 'Velvet nebula cosmos illuminated by violet and starlight hues.',
+    unlockRule: { type: 'ball_levels', count: 3 },
+    unlockLabel: 'Complete 3 Ball Sort Levels',
+    xpBarClass: 'bg-gradient-to-r from-violet-400 via-fuchsia-400 to-indigo-300',
+    accentTextClass: 'text-fuchsia-300',
+    panelRingClass: 'border-fuchsia-400/35',
+    swatchHex: '#a855f7',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_18%_14%,rgba(168,85,247,0.54),transparent_56%),radial-gradient(circle_at_84%_22%,rgba(236,72,153,0.34),transparent_56%),radial-gradient(circle_at_52%_98%,rgba(99,102,241,0.30),transparent_60%),linear-gradient(160deg,#090418_0%,#190b34_52%,#110829_100%)]',
+    themeColorHex: '#090418',
+  },
+  {
+    id: 'sunset',
+    name: 'Sunset',
+    description: 'Twilight coral dusk balanced with warm horizon amber glow.',
+    unlockRule: { type: 'total_stars', count: 12 },
+    unlockLabel: 'Earn 12 Total Stars',
+    xpBarClass: 'bg-gradient-to-r from-rose-400 via-orange-300 to-amber-300',
+    accentTextClass: 'text-rose-300',
+    panelRingClass: 'border-rose-400/35',
+    swatchHex: '#fb7185',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_16%_14%,rgba(251,113,133,0.48),transparent_56%),radial-gradient(circle_at_86%_26%,rgba(251,146,60,0.36),transparent_56%),radial-gradient(circle_at_50%_100%,rgba(244,63,94,0.24),transparent_60%),linear-gradient(160deg,#170812_0%,#2b1222_52%,#22101a_100%)]',
+    themeColorHex: '#170812',
+  },
+  {
+    id: 'emerald',
+    name: 'Emerald',
+    description: 'Rich verdant canopy depth with crisp malachite highlights.',
+    unlockRule: { type: 'perfect_levels', count: 1 },
+    unlockLabel: 'Earn 1 Perfect Level Badge',
+    xpBarClass: 'bg-gradient-to-r from-emerald-400 via-green-300 to-teal-300',
+    accentTextClass: 'text-emerald-300',
+    panelRingClass: 'border-emerald-400/35',
+    swatchHex: '#10b981',
+    previewBackdropClass:
+      'bg-[radial-gradient(circle_at_16%_14%,rgba(16,185,129,0.50),transparent_56%),radial-gradient(circle_at_86%_24%,rgba(52,211,153,0.32),transparent_56%),radial-gradient(circle_at_52%_100%,rgba(5,150,105,0.28),transparent_60%),linear-gradient(160deg,#041612_0%,#082920_52%,#061f1a_100%)]',
+    themeColorHex: '#041612',
   },
 ];
 
@@ -506,6 +581,15 @@ export const DISPLAY_BADGE_DEFINITIONS: DisplayBadgeItem[] = [
     iconKey: 'calendar',
     tintClass: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/15',
   },
+  {
+    id: 'badge_perfect_clear',
+    name: 'Flawless Seal',
+    description: 'Earned your first Perfect Level badge.',
+    unlockRule: { type: 'achievement', achievementId: 'perfect_first' },
+    unlockLabel: 'Unlock Flawless Start',
+    iconKey: 'shield_check',
+    tintClass: 'text-amber-200 border-amber-300/40 bg-amber-500/20',
+  },
 ];
 
 export const DEFAULT_CUSTOMIZATION_STATE: ProfileCustomizationState = {
@@ -531,6 +615,7 @@ interface UnlockMetrics {
   totalCompleted: number;
   totalStars: number;
   threeStarClears: number;
+  perfectLevels: number;
   dailyCompleted: number;
   dailyBestStreak: number;
   achievementUnlockedCount: number;
@@ -544,12 +629,14 @@ function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
   let ballCompleted = 0;
   let totalStars = 0;
   let threeStarClears = 0;
+  let perfectLevels = 0;
 
   for (const rec of waterRecords) {
     if (rec.completed) {
       waterCompleted += 1;
       totalStars += rec.stars;
       if (rec.stars === 3) threeStarClears += 1;
+      if (rec.perfect === true) perfectLevels += 1;
     }
   }
   for (const rec of ballRecords) {
@@ -557,6 +644,7 @@ function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
       ballCompleted += 1;
       totalStars += rec.stars;
       if (rec.stars === 3) threeStarClears += 1;
+      if (rec.perfect === true) perfectLevels += 1;
     }
   }
 
@@ -582,6 +670,7 @@ function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
     totalCompleted: waterCompleted + ballCompleted,
     totalStars,
     threeStarClears,
+    perfectLevels,
     dailyCompleted,
     dailyBestStreak,
     achievementUnlockedCount,
@@ -608,6 +697,8 @@ export function isCosmeticRuleSatisfied(
       return metrics.totalStars >= rule.count;
     case 'three_star_clears':
       return metrics.threeStarClears >= rule.count;
+    case 'perfect_levels':
+      return metrics.perfectLevels >= rule.count;
     case 'daily_completed':
       return metrics.dailyCompleted >= rule.count;
     case 'daily_best_streak':
@@ -616,6 +707,57 @@ export function isCosmeticRuleSatisfied(
       return metrics.achievementUnlockedCount >= rule.count;
     case 'achievement':
       return Boolean(profile.achievements?.[rule.achievementId]?.unlocked);
+  }
+}
+
+export interface CosmeticUnlockProgress {
+  current: number;
+  target: number;
+  unlocked: boolean;
+}
+
+export function getCosmeticUnlockProgress(
+  rule: CosmeticUnlockRule,
+  profile: PlayerProfile,
+  metrics: UnlockMetrics = getProfileUnlockMetrics(profile),
+): CosmeticUnlockProgress {
+  const clamp = (current: number, target: number): CosmeticUnlockProgress => {
+    const safeTarget = Math.max(1, target);
+    const safeCurrent = Math.max(0, Math.min(current, safeTarget));
+    return {
+      current: safeCurrent,
+      target: safeTarget,
+      unlocked: current >= safeTarget,
+    };
+  };
+
+  switch (rule.type) {
+    case 'starter':
+      return { current: 1, target: 1, unlocked: true };
+    case 'level':
+      return clamp(metrics.playerLevel, rule.minLevel);
+    case 'total_levels':
+      return clamp(metrics.totalCompleted, rule.count);
+    case 'water_levels':
+      return clamp(metrics.waterCompleted, rule.count);
+    case 'ball_levels':
+      return clamp(metrics.ballCompleted, rule.count);
+    case 'total_stars':
+      return clamp(metrics.totalStars, rule.count);
+    case 'three_star_clears':
+      return clamp(metrics.threeStarClears, rule.count);
+    case 'perfect_levels':
+      return clamp(metrics.perfectLevels, rule.count);
+    case 'daily_completed':
+      return clamp(metrics.dailyCompleted, rule.count);
+    case 'daily_best_streak':
+      return clamp(metrics.dailyBestStreak, rule.count);
+    case 'achievement_count':
+      return clamp(metrics.achievementUnlockedCount, rule.count);
+    case 'achievement': {
+      const done = Boolean(profile.achievements?.[rule.achievementId]?.unlocked);
+      return { current: done ? 1 : 0, target: 1, unlocked: done };
+    }
   }
 }
 

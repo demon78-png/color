@@ -7,6 +7,7 @@ import {
   Eye,
   HardDrive,
   Music,
+  Palette,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -27,6 +28,11 @@ import { PWAInstallButton } from '../components/shared/PWAInstallButton';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import type { SaveConflictInfo } from '../hooks/useGameSave';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  getCosmeticLookups,
+  resolveCustomizationWithUnlocks,
+  THEME_DEFINITIONS,
+} from '../profile/profileCustomization';
 import type { ParseImportResult } from '../storage/saveExportImport';
 import type { GameMode } from '../types/game';
 import type { PlayerProfile, PlayerSettings } from '../types/profile';
@@ -45,6 +51,7 @@ interface SettingsScreenProps {
   hasValidBackup: boolean;
   conflictInfo: SaveConflictInfo | null;
   onBack: () => void;
+  onOpenThemes?: () => void;
   onUpdateSettings: (patch: Partial<PlayerSettings>) => void;
   onReplayWelcome?: () => void;
   onReplayModeTutorial?: (mode: GameMode) => void;
@@ -80,6 +87,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   hasValidBackup,
   conflictInfo,
   onBack,
+  onOpenThemes,
   onUpdateSettings,
   onReplayWelcome,
   onReplayModeTutorial,
@@ -411,6 +419,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             );
           })}
         </GlassPanel>
+
+        {onOpenThemes && (() => {
+          const activeTheme = getCosmeticLookups(
+            resolveCustomizationWithUnlocks(profile, profile.customization),
+          ).theme;
+          return (
+            <GlassPanel
+              className="p-5 sm:p-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4"
+              data-testid="settings-appearance-panel"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div
+                  className={`w-12 h-12 rounded-xl border border-white/20 shrink-0 flex items-center justify-center ${activeTheme.previewBackdropClass}`}
+                  aria-hidden="true"
+                >
+                  <Palette className="w-5 h-5 text-white drop-shadow" />
+                </div>
+                <div className="min-w-0 space-y-0.5">
+                  <h2 className="font-display text-base font-bold text-white">
+                    Appearance &amp; Theme
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-300/80">
+                    Active theme:{' '}
+                    <span className={`font-semibold ${activeTheme.accentTextClass}`}>
+                      {activeTheme.name}
+                    </span>{' '}
+                    · {THEME_DEFINITIONS.length} themes available
+                  </p>
+                </div>
+              </div>
+              <GameButton
+                variant="secondary"
+                className="text-xs sm:text-sm shrink-0 min-h-[42px] w-full sm:w-auto"
+                data-testid="settings-browse-themes-btn"
+                onClick={onOpenThemes}
+              >
+                Browse Themes
+              </GameButton>
+            </GlassPanel>
+          );
+        })()}
 
         <GlassPanel className="p-5 sm:p-6 space-y-4" data-testid="settings-tutorials-panel">
           <div className="flex items-start gap-3.5 min-w-0">

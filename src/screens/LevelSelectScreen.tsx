@@ -4,9 +4,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Heart,
   Lock,
   Play,
   Search,
+  ShieldCheck,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -37,6 +39,8 @@ import {
   parseLevelJumpInput,
   resolveActiveTierForPage,
 } from '../progression/levelSelectionSummary';
+import { getFavoriteLevelsForMode } from '../profile/favoriteLevels';
+import { getPerfectLevelsForMode } from '../profile/perfectLevels';
 import type { GameMode } from '../types/game';
 import type { DifficultyCategory } from '../types/level';
 import type { PlayerProfile } from '../types/profile';
@@ -47,6 +51,10 @@ interface LevelSelectScreenProps {
   initialMode: GameMode;
   onBack: () => void;
   onSelectLevel: (mode: GameMode, levelNumber: number) => void;
+  onToggleFavoriteLevel?: (
+    mode: GameMode,
+    levelNumber: number,
+  ) => { ok: boolean; favorited: boolean };
 }
 
 const LEVELS_PER_PAGE = 50;
@@ -55,6 +63,8 @@ const LEVEL_FILTER_OPTIONS: Array<{ id: LevelListFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'remaining', label: 'Remaining' },
   { id: 'three_star', label: '3★' },
+  { id: 'perfect', label: 'Perfect' },
+  { id: 'favorites', label: 'Favorites' },
 ];
 
 export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
@@ -62,6 +72,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   initialMode,
   onBack,
   onSelectLevel,
+  onToggleFavoriteLevel,
 }) => {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
   const [levelFilter, setLevelFilter] = useState<LevelListFilter>('all');
@@ -122,14 +133,51 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
     [pageEnd, pageStart],
   );
 
-  const displayedLevelNumbers = useMemo(
-    () => filterPagedLevelNumbers(levelNumbers, progression, levelFilter),
-    [levelFilter, levelNumbers, progression],
+  const waterFavorites = useMemo(
+    () => getFavoriteLevelsForMode(profile, 'water'),
+    [profile],
   );
+  const ballFavorites = useMemo(
+    () => getFavoriteLevelsForMode(profile, 'ball'),
+    [profile],
+  );
+  const activeModeFavorites = selectedMode === 'water' ? waterFavorites : ballFavorites;
+  const activeFavoriteSet = useMemo(
+    () => new Set(activeModeFavorites),
+    [activeModeFavorites],
+  );
+  const currentLevelFavorited = activeFavoriteSet.has(progression.currentLevel);
+
+  const waterPerfectLevels = useMemo(
+    () => getPerfectLevelsForMode(profile, 'water'),
+    [profile],
+  );
+  const ballPerfectLevels = useMemo(
+    () => getPerfectLevelsForMode(profile, 'ball'),
+    [profile],
+  );
+  const activeModePerfectLevels =
+    selectedMode === 'water' ? waterPerfectLevels : ballPerfectLevels;
+  const isCrossPageFilter = levelFilter === 'favorites' || levelFilter === 'perfect';
+
+  const displayedLevelNumbers = useMemo(() => {
+    if (levelFilter === 'favorites') {
+      return activeModeFavorites;
+    }
+    if (levelFilter === 'perfect') {
+      return activeModePerfectLevels;
+    }
+    return filterPagedLevelNumbers(
+      levelNumbers,
+      progression,
+      levelFilter,
+      activeModeFavorites,
+    );
+  }, [activeModeFavorites, activeModePerfectLevels, levelFilter, levelNumbers, progression]);
 
   const filterMatchInfo = useMemo(
     () =>
-      levelFilter === 'all'
+      levelFilter === 'all' || isCrossPageFilter
         ? null
         : findNearestMatchingLevelPage(
             progression,
@@ -137,8 +185,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             pageIndex,
             LEVELS_PER_PAGE,
             totalLevels,
+            activeModeFavorites,
           ),
-    [levelFilter, pageIndex, progression, totalLevels],
+    [activeModeFavorites, isCrossPageFilter, levelFilter, pageIndex, progression, totalLevels],
   );
 
   const currentOnThisPage =
@@ -344,6 +393,27 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {onToggleFavoriteLevel && (
+                <GameButton
+                  variant="secondary"
+                  size="sm"
+                  data-testid="level-select-favorite-current"
+                  aria-pressed={currentLevelFavorited}
+                  onClick={() => {
+                    soundService.play('tap');
+                    onToggleFavoriteLevel(selectedMode, progression.currentLevel);
+                  }}
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      currentLevelFavorited ? 'fill-rose-400 text-rose-300' : ''
+                    }`}
+                  />
+                  <span>
+                    {currentLevelFavorited ? 'Favorited' : 'Favorite'}
+                  </span>
+                </GameButton>
+              )}
               {!currentOnThisPage && (
                 <GameButton
                   variant="secondary"
@@ -456,12 +526,34 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
             <div>
               <h2 className="font-display text-lg sm:text-xl font-bold text-white">
-                Levels <span className="font-mono-num">{pageStart}–{pageEnd}</span>
+                {levelFilter === 'favorites' ? (
+                  <>
+                    Favorite {modeDisplayName} Levels{' '}
+                    <span className="font-mono-num text-rose-300">
+                      ({activeModeFavorites.length})
+                    </span>
+                  </>
+                ) : levelFilter === 'perfect' ? (
+                  <>
+                    Perfect {modeDisplayName} Levels{' '}
+                    <span className="font-mono-num text-amber-300">
+                      ({activeModePerfectLevels.length})
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Levels <span className="font-mono-num">{pageStart}–{pageEnd}</span>
+                  </>
+                )}
               </h2>
               <p className="text-xs text-slate-300/80 mt-0.5">
-                {playableCount < totalLevels
-                  ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now.`
-                  : `All ${totalLevels} ${modeDisplayName} levels ready to play.`}
+                {levelFilter === 'favorites'
+                  ? `Showing all saved favorites across all ${totalLevels} ${modeDisplayName} levels.`
+                  : levelFilter === 'perfect'
+                    ? `Showing all Perfect Badge clears (3★ with no Undo, Hint, or Extra container) across ${totalLevels} ${modeDisplayName} levels.`
+                    : playableCount < totalLevels
+                      ? `Playable ${modeDisplayName} ${playableCount === 1 ? 'level' : 'levels'} ${playableRangeLabel} ready now.`
+                      : `All ${totalLevels} ${modeDisplayName} levels ready to play.`}
                 {filterMatchInfo && (
                   <span className="ml-2 text-indigo-200 font-mono-num">
                     · {filterMatchInfo.totalMatchingCount} matching across {totalLevels}
@@ -536,12 +628,15 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
           {/* Filter Tabs + Prev/Next Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div
-              className="inline-flex p-1 rounded-xl bg-white/[0.06] border border-white/10 self-start"
+              className="flex flex-wrap p-1 rounded-xl bg-white/[0.06] border border-white/10 self-start gap-0.5"
               role="group"
               aria-label="Filter levels"
             >
               {LEVEL_FILTER_OPTIONS.map((option) => {
                 const active = levelFilter === option.id;
+                const favCount = option.id === 'favorites' ? activeModeFavorites.length : 0;
+                const perfectCount =
+                  option.id === 'perfect' ? activeModePerfectLevels.length : 0;
                 return (
                   <button
                     key={option.id}
@@ -552,77 +647,107 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                       soundService.play('tap');
                       setLevelFilter(option.id);
                     }}
-                    className={`min-h-[38px] px-3.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                    className={`min-h-[38px] px-3 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                       active
                         ? 'bg-indigo-500/35 text-white border border-indigo-400/45'
                         : 'text-slate-300 hover:text-white border border-transparent'
                     }`}
                   >
-                    {option.label}
+                    {option.id === 'perfect' && (
+                      <ShieldCheck
+                        className={`w-3 h-3 shrink-0 ${
+                          perfectCount > 0 || active ? 'text-amber-300' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {option.id === 'favorites' && (
+                      <Heart
+                        className={`w-3 h-3 shrink-0 ${
+                          favCount > 0 || active ? 'fill-rose-400 text-rose-300' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{option.label}</span>
+                    {option.id === 'perfect' && perfectCount > 0 && (
+                      <span className="font-mono-num text-[11px] text-amber-200">
+                        ({perfectCount})
+                      </span>
+                    )}
+                    {option.id === 'favorites' && favCount > 0 && (
+                      <span className="font-mono-num text-[11px] text-rose-200">
+                        ({favCount})
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-2">
-              <span className="font-mono-num text-xs sm:text-sm text-slate-300 mr-1">
-                Page {pageIndex + 1} / {totalPages}
-              </span>
-              <IconButton
-                variant="subtle"
-                size="sm"
-                data-testid="level-page-prev"
-                onClick={() => handleSelectPage(pageIndex - 1)}
-                disabled={pageIndex === 0}
-                aria-label="Previous 50 levels"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </IconButton>
-              <IconButton
-                variant="subtle"
-                size="sm"
-                data-testid="level-page-next"
-                onClick={() => handleSelectPage(pageIndex + 1)}
-                disabled={pageIndex >= totalPages - 1}
-                aria-label="Next 50 levels"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </IconButton>
-            </div>
+            {!isCrossPageFilter && (
+              <div className="flex items-center justify-between sm:justify-end gap-2">
+                <span className="font-mono-num text-xs sm:text-sm text-slate-300 mr-1">
+                  Page {pageIndex + 1} / {totalPages}
+                </span>
+                <IconButton
+                  variant="subtle"
+                  size="sm"
+                  data-testid="level-page-prev"
+                  onClick={() => handleSelectPage(pageIndex - 1)}
+                  disabled={pageIndex === 0}
+                  aria-label="Previous 50 levels"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </IconButton>
+                <IconButton
+                  variant="subtle"
+                  size="sm"
+                  data-testid="level-page-next"
+                  onClick={() => handleSelectPage(pageIndex + 1)}
+                  disabled={pageIndex >= totalPages - 1}
+                  aria-label="Next 50 levels"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </IconButton>
+              </div>
+            )}
           </div>
 
           {/* 10-Page Direct Selector Strip */}
-          <div
-            className="grid grid-cols-5 lg:grid-cols-10 gap-1.5"
-            role="navigation"
-            aria-label="Level page selector"
-          >
-            {pageSummaries.map((pg) => {
-              const active = pg.pageIndex === pageIndex;
-              const pageHasUnlocks = pg.unlockedOnPage > 0;
-              return (
-                <button
-                  key={pg.pageIndex}
-                  type="button"
-                  data-testid={`level-page-btn-${pg.pageIndex}`}
-                  aria-current={active ? 'page' : undefined}
-                  aria-label={`Levels ${pg.label}, ${pg.completedOnPage} of ${pg.totalOnPage} completed`}
-                  onClick={() => handleSelectPage(pg.pageIndex)}
-                  className={`min-h-[38px] px-1.5 py-1 rounded-xl border text-[11px] font-mono-num transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                    active
-                      ? selectedMode === 'water'
-                        ? 'bg-sky-500/24 border-sky-400/55 text-white font-semibold'
-                        : 'bg-purple-500/24 border-purple-400/55 text-white font-semibold'
-                      : pageHasUnlocks
-                        ? 'bg-white/[0.05] border-white/12 text-slate-200 hover:bg-white/[0.09]'
-                        : 'bg-white/[0.02] border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {pg.label}
-                </button>
-              );
-            })}
-          </div>
+          {!isCrossPageFilter && (
+            <div
+              className="grid grid-cols-5 lg:grid-cols-10 gap-1.5"
+              role="navigation"
+              aria-label="Level page selector"
+            >
+              {pageSummaries.map((pg) => {
+                const active = pg.pageIndex === pageIndex;
+                const pageHasUnlocks = pg.unlockedOnPage > 0;
+                return (
+                  <button
+                    key={pg.pageIndex}
+                    type="button"
+                    data-testid={`level-page-btn-${pg.pageIndex}`}
+                    aria-current={active ? 'page' : undefined}
+                    aria-label={`Levels ${pg.label}, ${pg.completedOnPage} of ${pg.totalOnPage} completed`}
+                    onClick={() => handleSelectPage(pg.pageIndex)}
+                    className={`min-h-[38px] px-1.5 py-1 rounded-xl border text-[11px] font-mono-num transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                      active
+                        ? selectedMode === 'water'
+                          ? 'bg-sky-500/24 border-sky-400/55 text-white font-semibold'
+                          : 'bg-purple-500/24 border-purple-400/55 text-white font-semibold'
+                        : pageHasUnlocks
+                          ? 'bg-white/[0.05] border-white/12 text-slate-200 hover:bg-white/[0.09]'
+                          : 'bg-white/[0.02] border-white/[0.07] text-slate-400 hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    {pg.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Compact State Legend */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-300/85 pt-0.5">
@@ -658,6 +783,14 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               />
               Locked
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3 h-3 text-amber-300" aria-hidden="true" />
+              Perfect
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Heart className="w-3 h-3 fill-rose-400 text-rose-300" aria-hidden="true" />
+              Favorited
+            </span>
           </div>
 
           {/* Paged Level Cards Grid or Empty Filter State */}
@@ -666,15 +799,44 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               className="py-10 px-4 text-center space-y-3 rounded-2xl bg-white/[0.03] border border-white/10"
               data-testid="level-filter-empty"
             >
-              <p className="text-sm text-slate-300">
-                {filterMatchInfo && filterMatchInfo.totalMatchingCount === 0
-                  ? `No levels in ${modeDisplayName} currently match the `
-                  : 'No levels on this page match the '}
-                <span className="font-semibold text-white">
-                  {LEVEL_FILTER_OPTIONS.find((opt) => opt.id === levelFilter)?.label}
-                </span>{' '}
-                filter.
-              </p>
+              {levelFilter === 'favorites' ? (
+                <>
+                  <Heart
+                    className="w-7 h-7 text-rose-300/60 mx-auto"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-semibold text-white">
+                    No favorite {modeDisplayName} levels yet
+                  </p>
+                  <p className="text-xs text-slate-300/80 max-w-md mx-auto">
+                    Tap the heart button inside any level, pause menu, victory screen, or the Favorite button above to save levels for quick replay.
+                  </p>
+                </>
+              ) : levelFilter === 'perfect' ? (
+                <>
+                  <ShieldCheck
+                    className="w-7 h-7 text-amber-300/60 mx-auto"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-semibold text-white">
+                    No Perfect {modeDisplayName} levels yet
+                  </p>
+                  <p className="text-xs text-slate-300/80 max-w-md mx-auto">
+                    Earn a Perfect Level Badge by finishing any level with 3★ (at or under par moves) without using Undo, Hint, or an Extra{' '}
+                    {selectedMode === 'water' ? 'bottle' : 'tube'}.
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-slate-300">
+                  {filterMatchInfo && filterMatchInfo.totalMatchingCount === 0
+                    ? `No levels in ${modeDisplayName} currently match the `
+                    : 'No levels on this page match the '}
+                  <span className="font-semibold text-white">
+                    {LEVEL_FILTER_OPTIONS.find((opt) => opt.id === levelFilter)?.label}
+                  </span>{' '}
+                  filter.
+                </p>
+              )}
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 {filterMatchInfo &&
                   filterMatchInfo.nearestPageIndex !== null &&
@@ -705,29 +867,63 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
               </div>
             </div>
           ) : (
-            <div
-              className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3"
-              data-testid="level-cards-grid"
-            >
-              {displayedLevelNumbers.map((num) => {
-                const descriptor = getLevelCardDescriptor(
-                  progression,
-                  selectedMode,
-                  num,
-                );
-                return (
-                  <LevelGridCard
-                    key={num}
-                    mode={selectedMode}
-                    descriptor={descriptor}
-                    isHighlighted={num === highlightedLevel}
-                    onSelect={(lvl) => {
-                      soundService.play('tap');
-                      onSelectLevel(selectedMode, lvl);
-                    }}
-                  />
-                );
-              })}
+            <div className="space-y-4">
+              <div
+                className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3"
+                data-testid="level-cards-grid"
+              >
+                {displayedLevelNumbers.map((num) => {
+                  const descriptor = getLevelCardDescriptor(
+                    progression,
+                    selectedMode,
+                    num,
+                  );
+                  return (
+                    <LevelGridCard
+                      key={num}
+                      mode={selectedMode}
+                      descriptor={descriptor}
+                      isHighlighted={num === highlightedLevel}
+                      isFavorited={activeFavoriteSet.has(num)}
+                      isPerfect={descriptor.perfect}
+                      onSelect={(lvl) => {
+                        soundService.play('tap');
+                        onSelectLevel(selectedMode, lvl);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+
+              {levelFilter === 'favorites' && onToggleFavoriteLevel && (
+                <div
+                  data-testid="favorites-manage-list"
+                  className="pt-3 border-t border-white/10 space-y-2"
+                >
+                  <p className="text-xs font-semibold text-slate-300">
+                    Manage Saved Favorites
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {displayedLevelNumbers.map((num) => (
+                      <button
+                        key={`remove-fav-${num}`}
+                        type="button"
+                        data-testid={`unfavorite-level-${num}`}
+                        aria-label={`Remove ${modeDisplayName} Level ${num} from favorites`}
+                        onClick={() => {
+                          soundService.play('tap');
+                          onToggleFavoriteLevel(selectedMode, num);
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-xs font-medium text-rose-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                      >
+                        <Heart className="w-3 h-3 fill-rose-400 text-rose-300 shrink-0" aria-hidden="true" />
+                        <span className="font-mono-num">Lvl {num}</span>
+                        <span className="text-rose-200/80" aria-hidden="true">×</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </GlassPanel>

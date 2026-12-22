@@ -63,14 +63,26 @@ import {
   type ActiveWaterPourTransfer,
 } from '../game/shared/transferAnimation';
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
+import { elapsedMsToRecordSeconds } from '../profile/personalRecords';
 import {
   clearActiveRun,
-  loadActiveWaterRun,
+  loadActiveWaterRunWithMeta,
   saveActiveWaterRun,
 } from '../storage/activeRunStorage';
 import type { BoosterId } from '../types/economy';
 import type { SeededLevelDefinition } from '../types/level';
 import type { WaterSortCompletionOutcome } from '../systems/profileManager';
+import { isLevelFavorited } from '../profile/favoriteLevels';
+import {
+  createCleanRunIntegrityFlags,
+  formatDisqualifiedFlagsLabel,
+  hasAnyIntegrityFlag,
+  isRunEligibleForPerfect,
+  markRunIntegrityFlag,
+  sanitizeRunIntegrityFlags,
+  type RunIntegrityFlagKey,
+  type RunIntegrityFlags,
+} from '../profile/perfectLevels';
 import type { PlayerProfile } from '../types/profile';
 
 interface WaterSortScreenProps {
@@ -79,11 +91,15 @@ interface WaterSortScreenProps {
     levelNumber: number,
     movesUsed: number,
     parMoves: number,
+    completionTimeSeconds?: number | null,
+    runIntegrity?: RunIntegrityFlags | null,
+    extraContainersAdded?: number,
   ) => WaterSortCompletionOutcome;
   onUseBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   onBuyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
   onRecordPlayTime: (deltaSeconds: number) => void;
   onAdvanceToLevel: (levelNumber: number) => void;
+  onToggleFavoriteLevel?: (levelNumber: number) => { ok: boolean; favorited: boolean };
   onOpenLevelSelect: () => void;
   onOpenSettings: () => void;
   onReturnMainMenu: () => void;
@@ -103,6 +119,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   onBuyAndUseBooster,
   onRecordPlayTime,
   onAdvanceToLevel,
+  onToggleFavoriteLevel,
   onOpenLevelSelect,
   onOpenSettings,
   onReturnMainMenu,
@@ -148,9 +165,9 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     levelDef.hasPlayableConfiguration && boardValidation.valid,
   );
 
-  const [{ initialGameState, restoredFromActiveRun }] = useState(() => {
+  const [{ initialGameState, restoredFromActiveRun, initialRunElapsedMs, initialRunFlags }] = useState(() => {
     const restored = isPlayableBoard
-      ? loadActiveWaterRun({
+      ? loadActiveWaterRunWithMeta({
           playerId: profile.playerId,
           slot: 'water',
           levelNumber: levelDef.levelNumber,
@@ -160,19 +177,28 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         })
       : null;
 
+    const nextInitialState =
+      restored?.state ??
+      createInitialWaterSortState({
+        levelNumber: levelDef.levelNumber,
+        capacity: levelDef.capacity,
+        bottles: levelDef.previewContainers ?? [],
+      });
+
     return {
-      initialGameState:
-        restored ??
-        createInitialWaterSortState({
-          levelNumber: levelDef.levelNumber,
-          capacity: levelDef.capacity,
-          bottles: levelDef.previewContainers ?? [],
-        }),
+      initialGameState: nextInitialState,
       restoredFromActiveRun: restored !== null,
+      initialRunElapsedMs: restored?.elapsedActiveMs ?? 0,
+      initialRunFlags: sanitizeRunIntegrityFlags(
+        restored?.runFlags,
+        nextInitialState.extraBottlesAdded,
+      ),
     };
   });
 
   const [gameState, setGameState] = useState<WaterSortState>(initialGameState);
+  const [runIntegrityFlags, setRunIntegrityFlags] =
+    useState<RunIntegrityFlags>(initialRunFlags);
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
@@ -223,6 +249,20 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const hintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
   const gameStateRef = useRef<WaterSortState>(gameState);
   gameStateRef.current = gameState;
+  const runIntegrityFlagsRef = useRef<RunIntegrityFlags>(runIntegrityFlags);
+  runIntegrityFlagsRef.current = runIntegrityFlags;
+
+  const markRunFlag = useCallback((flag: RunIntegrityFlagKey) => {
+    const next = markRunIntegrityFlag(runIntegrityFlagsRef.current, flag);
+    runIntegrityFlagsRef.current = next;
+    setRunIntegrityFlags(next);
+  }, []);
+
+  const resetRunFlags = useCallback(() => {
+    const clean = createCleanRunIntegrityFlags();
+    runIntegrityFlagsRef.current = clean;
+    setRunIntegrityFlags(clean);
+  }, []);
 
   const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
 
@@ -277,34 +317,11 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     onCompleteTutorial?.();
   }, [onCompleteTutorial]);
 
-  useEffect(() => {
-    if (!isPlayableBoard) return;
-    const current = gameStateRef.current;
-    if (current.isCompleted) {
-      clearActiveRun('water');
-      return;
-    }
-    if (current.moves > 0 || current.extraBottlesAdded > 0) {
-      saveActiveWaterRun({
-        playerId: profile.playerId,
-        slot: 'water',
-        seed: levelDef.seed,
-        state: current,
-      });
-    } else {
-      clearActiveRun('water');
-    }
-  }, [
-    gameState.bottles,
-    gameState.extraBottlesAdded,
-    gameState.isCompleted,
-    gameState.moves,
-    isPlayableBoard,
-    levelDef.seed,
-    profile.playerId,
-  ]);
-
-  const { flushNow: flushPlayTime } = useActivePlayTimeTracker({
+  const {
+    flushNow: flushPlayTime,
+    getRunElapsedMs,
+    resetRunTimer,
+  } = useActivePlayTimeTracker({
     active:
       isPlayableBoard &&
       !paused &&
@@ -314,7 +331,43 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       !victoryOpen &&
       !gameState.isCompleted,
     onFlushPlayTime: onRecordPlayTime,
+    initialRunElapsedMs,
   });
+
+  useEffect(() => {
+    if (!isPlayableBoard) return;
+    const current = gameStateRef.current;
+    if (current.isCompleted) {
+      clearActiveRun('water');
+      return;
+    }
+    if (
+      current.moves > 0 ||
+      current.extraBottlesAdded > 0 ||
+      hasAnyIntegrityFlag(runIntegrityFlags)
+    ) {
+      saveActiveWaterRun({
+        playerId: profile.playerId,
+        slot: 'water',
+        seed: levelDef.seed,
+        state: current,
+        elapsedActiveMs: getRunElapsedMs(),
+        runFlags: runIntegrityFlags,
+      });
+    } else {
+      clearActiveRun('water');
+    }
+  }, [
+    gameState.bottles,
+    gameState.extraBottlesAdded,
+    gameState.isCompleted,
+    gameState.moves,
+    getRunElapsedMs,
+    isPlayableBoard,
+    levelDef.seed,
+    profile.playerId,
+    runIntegrityFlags,
+  ]);
 
   const loadBoardForLevel = useCallback(
     (targetLevel: number) => {
@@ -330,6 +383,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
       recordedWinForRunRef.current = false;
       purchaseInFlightRef.current = false;
+      resetRunTimer(0);
+      resetRunFlags();
       setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setPouringMove(null);
@@ -355,7 +410,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           : `Level ${def.levelNumber} could not be validated cleanly. Retry generation or switch levels.`,
       );
     },
-    [clearTransientTimers],
+    [clearTransientTimers, resetRunFlags, resetRunTimer],
   );
 
   const handleRetryGeneration = async () => {
@@ -369,6 +424,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setOverrideLevelDef(nextDef);
       if (nextDef.hasPlayableConfiguration && nextDef.previewContainers) {
         recordedWinForRunRef.current = false;
+        resetRunTimer(0);
+        resetRunFlags();
         setActivePour(null);
         setPouringMove(null);
         setGameState(
@@ -546,11 +603,15 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         if (result.state.isCompleted && !recordedWinForRunRef.current) {
           recordedWinForRunRef.current = true;
           clearActiveRun('water');
+          const completionTimeSeconds = elapsedMsToRecordSeconds(getRunElapsedMs());
           flushPlayTime();
           const outcome = onCompleteLevel(
             levelDef.levelNumber,
             result.state.moves,
             levelDef.parMoves,
+            completionTimeSeconds,
+            runIntegrityFlagsRef.current,
+            result.state.extraBottlesAdded,
           );
           setVictoryOutcome(outcome);
           setStatusNote(
@@ -593,6 +654,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     },
     [
       flushPlayTime,
+      getRunElapsedMs,
       isPlayableBoard,
       levelDef.levelNumber,
       levelDef.parMoves,
@@ -609,6 +671,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     clearTransientTimers();
     clearActiveRun('water');
     recordedWinForRunRef.current = false;
+    resetRunTimer(0);
+    resetRunFlags();
     setPouringMove(null);
     setActivePour(null);
     setInvalidBottleIndex(null);
@@ -621,7 +685,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     setPaused(false);
     setGameState((prev) => restartLevel(prev));
     setStatusNote(`Level ${levelDef.levelNumber} restarted from the beginning.`);
-  }, [clearTransientTimers, levelDef.levelNumber]);
+  }, [clearTransientTimers, levelDef.levelNumber, resetRunFlags, resetRunTimer]);
 
   const handleRequestRestart = () => {
     if (!isPlayableBoard) return;
@@ -647,6 +711,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           return;
         }
       }
+      markRunFlag('undo');
       soundService.play('undo');
       soundService.pulseHaptic('light');
       pourTokenRef.current += 1;
@@ -660,7 +725,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setGameState(undoRes.state);
       setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
     },
-    [onUseBooster],
+    [markRunFlag, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -679,6 +744,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           return;
         }
       }
+      markRunFlag('hint');
       soundService.play('hint');
       soundService.pulseHaptic('light');
       setHintMove({
@@ -689,7 +755,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         `Hint: Pour Bottle ${suggestion.fromIndex + 1} → Bottle ${suggestion.toIndex + 1}.`,
       );
     },
-    [getCachedSuggestedMove, onUseBooster],
+    [getCachedSuggestedMove, markRunFlag, onUseBooster],
   );
 
   const applyExtraBottleAction = useCallback(
@@ -716,6 +782,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       if (!addedRes.added || addedRes.newBottleIndex === null) {
         return;
       }
+      markRunFlag('extra');
       soundService.play('extra_container');
       soundService.pulseHaptic('medium');
       pourTokenRef.current += 1;
@@ -728,7 +795,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         `Extra Bottle added (Bottle ${addedRes.newBottleIndex + 1}) · Pour any top liquid inside.`,
       );
     },
-    [onUseBooster],
+    [markRunFlag, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -954,6 +1021,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const bestMovesDisplay =
     victoryOutcome?.profile.progression.water.records[activeLevelNumber]?.bestMoves ??
     savedLevelRecord.bestMoves;
+  const bestTimeDisplay =
+    victoryOutcome?.profile.progression.water.records[activeLevelNumber]?.bestTimeSeconds ??
+    savedLevelRecord.bestTimeSeconds ??
+    null;
   const starPace = getLiveStarPace(gameState.moves, levelDef.parMoves);
   const canAddExtra = canAddExtraBottle(gameState).allowed;
   const actionAvailability = useMemo(
@@ -991,6 +1062,23 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     restartConfirmOpen ||
     purchasePromptBooster !== null;
 
+  const isCurrentLevelFavorited = isLevelFavorited(profile, 'water', levelDef.levelNumber);
+  const perfectEligible = isRunEligibleForPerfect(
+    runIntegrityFlags,
+    gameState.extraBottlesAdded,
+  );
+  const perfectStatusLabel = perfectEligible
+    ? `Perfect Badge eligible — clear in ≤ ${levelDef.parMoves} moves with no Undo, Hint, or Extra Bottle.`
+    : `Perfect Badge unavailable (${formatDisqualifiedFlagsLabel(
+        runIntegrityFlags,
+        gameState.extraBottlesAdded,
+      )}). Restart for a clean run.`;
+  const handleToggleCurrentFavorite = onToggleFavoriteLevel
+    ? () => {
+        onToggleFavoriteLevel(levelDef.levelNumber);
+      }
+    : undefined;
+
   return (
     <div className="flex-1 flex flex-col justify-between">
       <GameHudBar
@@ -1001,8 +1089,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         coins={profile.coinBalance}
         masterMuted={profile.settings.masterMuted}
         isFullscreen={isFullscreen}
+        isFavorited={isCurrentLevelFavorited}
         onToggleMute={onToggleMasterMute}
         onToggleFullscreen={onToggleFullscreen}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onOpenPause={() => setPaused(true)}
       />
 
@@ -1099,6 +1189,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                     </span>
                   </>
                 )}
+                {savedLevelRecord.completed && savedLevelRecord.perfect && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-amber-200 font-medium" data-testid="water-board-perfect-badge">
+                      Perfect ✓
+                    </span>
+                  </>
+                )}
               </div>
               <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Pour · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
@@ -1167,6 +1265,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         movesCount={gameState.moves}
         parMoves={levelDef.parMoves}
         extraUsed={gameState.extraBottlesAdded}
+        perfectEligible={perfectEligible}
+        perfectStatusLabel={perfectStatusLabel}
+        isFavorited={isCurrentLevelFavorited}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onResume={() => setPaused(false)}
         onRestartPreview={handleRequestRestart}
         onOpenLevelSelect={() => {
@@ -1239,6 +1341,11 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         movesUsed={gameState.moves}
         parMoves={levelDef.parMoves}
         bestMoves={bestMovesDisplay}
+        completionTimeSeconds={victoryOutcome?.completionTimeSeconds ?? null}
+        bestTimeSeconds={bestTimeDisplay}
+        isNewBestMoves={Boolean(victoryOutcome?.isNewBestMoves)}
+        isNewBestTime={Boolean(victoryOutcome?.isNewBestTime)}
+        isFirstRecord={Boolean(victoryOutcome?.isFirstRecord)}
         starsEarned={victoryOutcome?.starsEarned ?? 1}
         coinsAwarded={victoryOutcome?.coinsAwarded ?? 0}
         firstClearCoinsAwarded={victoryOutcome?.firstClearCoinsAwarded ?? 0}
@@ -1247,6 +1354,13 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         leveledUp={victoryOutcome?.leveledUp ?? false}
         currentLevel={victoryOutcome?.currentLevel}
         newlyUnlockedAchievements={victoryOutcome?.newlyUnlockedAchievements}
+        perfectEarnedThisRun={Boolean(victoryOutcome?.perfectEarnedThisRun)}
+        isNewlyPerfect={Boolean(victoryOutcome?.isNewlyPerfect)}
+        alreadyPerfect={Boolean(victoryOutcome?.alreadyPerfect)}
+        perfectMissedReasons={victoryOutcome?.perfectMissedReasons}
+        isFavorited={isCurrentLevelFavorited}
+        reducedMotion={reducedMotion}
+        onToggleFavorite={handleToggleCurrentFavorite}
         onNextLevel={handleNextLevel}
         onReplay={executeRestart}
         onDismiss={() => setVictoryOpen(false)}

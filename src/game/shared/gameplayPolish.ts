@@ -11,7 +11,7 @@ export type GameplayShortcutAction =
 
 export type PauseKeyAction = 'open_pause' | 'toggle_pause';
 
-export type LevelListFilter = 'all' | 'remaining' | 'three_star';
+export type LevelListFilter = 'all' | 'remaining' | 'three_star' | 'perfect' | 'favorites';
 
 export interface LiveStarPaceInfo {
   projectedStars: LevelStarRating;
@@ -264,18 +264,27 @@ export function filterPagedLevelNumbers(
   levelNumbers: readonly number[],
   progression: ModeProgressionState,
   filter: LevelListFilter,
+  favoriteLevels?: readonly number[],
 ): number[] {
   if (filter === 'all') {
     return [...levelNumbers];
   }
 
+  const favSet = filter === 'favorites' ? new Set(favoriteLevels ?? []) : null;
+
   return levelNumbers.filter((num) => {
+    if (filter === 'favorites') {
+      return favSet ? favSet.has(num) : false;
+    }
     const record = getLevelProgress(progression, num);
     if (filter === 'remaining') {
       return !record.completed;
     }
     if (filter === 'three_star') {
       return record.completed && record.stars === 3;
+    }
+    if (filter === 'perfect') {
+      return record.completed && record.perfect === true;
     }
     return true;
   });
@@ -287,12 +296,14 @@ export function findNearestMatchingLevelPage(
   currentPageIndex: number,
   levelsPerPage: number = 50,
   totalLevels: number = progression.totalConfiguredLevels,
+  favoriteLevels?: readonly number[],
 ): {
   totalMatchingCount: number;
   nearestPageIndex: number | null;
   firstMatchLevelOnNearestPage: number | null;
 } {
   const totalPages = Math.max(1, Math.ceil(totalLevels / levelsPerPage));
+  const favSet = filter === 'favorites' ? new Set(favoriteLevels ?? []) : null;
   let totalMatchingCount = 0;
   let nearestPageIndex: number | null = null;
   let nearestDistance = Number.POSITIVE_INFINITY;
@@ -304,11 +315,17 @@ export function findNearestMatchingLevelPage(
     let pageFirstMatch: number | null = null;
 
     for (let lvl = start; lvl <= end; lvl += 1) {
-      const record = getLevelProgress(progression, lvl);
-      const matches =
-        filter === 'all' ||
-        (filter === 'remaining' && !record.completed) ||
-        (filter === 'three_star' && record.completed && record.stars === 3);
+      let matches: boolean;
+      if (filter === 'favorites') {
+        matches = favSet ? favSet.has(lvl) : false;
+      } else {
+        const record = getLevelProgress(progression, lvl);
+        matches =
+          filter === 'all' ||
+          (filter === 'remaining' && !record.completed) ||
+          (filter === 'three_star' && record.completed && record.stars === 3) ||
+          (filter === 'perfect' && record.completed && record.perfect === true);
+      }
 
       if (matches) {
         totalMatchingCount += 1;

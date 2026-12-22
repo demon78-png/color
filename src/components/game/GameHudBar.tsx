@@ -1,5 +1,5 @@
 import React from 'react';
-import { Maximize2, Minimize2, Pause, Volume2, VolumeX } from 'lucide-react';
+import { Heart, Maximize2, Minimize2, Pause, Volume2, VolumeX } from 'lucide-react';
 import { soundService } from '../../audio/soundService';
 import type { GameMode } from '../../types/game';
 import type { DifficultyCategory } from '../../types/level';
@@ -14,8 +14,10 @@ interface GameHudBarProps {
   coins: number;
   masterMuted?: boolean;
   isFullscreen?: boolean;
+  isFavorited?: boolean;
   onToggleMute?: () => void;
   onToggleFullscreen?: () => void;
+  onToggleFavorite?: () => void;
   onOpenPause: () => void;
 }
 
@@ -27,8 +29,10 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
   coins,
   masterMuted = false,
   isFullscreen = false,
+  isFavorited = false,
   onToggleMute,
   onToggleFullscreen,
+  onToggleFavorite,
   onOpenPause,
 }) => {
   const modeTitle = mode === 'water' ? 'Water Sort' : 'Ball Sort';
@@ -64,6 +68,33 @@ export const GameHudBar: React.FC<GameHudBarProps> = React.memo(({
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+        {onToggleFavorite && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundService.play('tap');
+              onToggleFavorite();
+            }}
+            aria-label={
+              isFavorited
+                ? `Remove Level ${levelNumber} from favorites`
+                : `Add Level ${levelNumber} to favorites`
+            }
+            aria-pressed={isFavorited}
+            data-testid="hud-favorite-toggle"
+            className={`hidden sm:inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-2xl glass-panel-subtle hover:bg-white/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 cursor-pointer shrink-0 touch-manipulation ${
+              isFavorited
+                ? 'text-rose-300 border-rose-400/40 bg-rose-500/15'
+                : 'text-slate-200'
+            }`}
+          >
+            <Heart
+              className={`w-4 h-4 sm:w-5 sm:h-5 ${isFavorited ? 'fill-rose-400 text-rose-300' : ''}`}
+            />
+          </button>
+        )}
+
         {onToggleFullscreen && (
           <button
             type="button"

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Grid3X3, Home, Play, RotateCcw, Settings } from 'lucide-react';
+import { BookOpen, Grid3X3, Heart, Home, Play, RotateCcw, Settings, ShieldCheck } from 'lucide-react';
 import type { GameMode } from '../../types/game';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
@@ -11,6 +11,10 @@ interface PauseMenuModalProps {
   movesCount?: number;
   parMoves?: number;
   extraUsed?: number;
+  perfectEligible?: boolean;
+  perfectStatusLabel?: string;
+  isFavorited?: boolean;
+  onToggleFavorite?: () => void;
   onResume: () => void;
   onRestartPreview: () => void;
   onOpenLevelSelect: () => void;
@@ -26,6 +30,10 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   movesCount,
   parMoves,
   extraUsed = 0,
+  perfectEligible,
+  perfectStatusLabel,
+  isFavorited = false,
+  onToggleFavorite,
   onResume,
   onRestartPreview,
   onOpenLevelSelect,
@@ -75,6 +83,25 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           </div>
         )}
 
+        {typeof perfectEligible === 'boolean' && perfectStatusLabel && (
+          <div
+            data-testid="pause-perfect-status"
+            className={`rounded-xl border px-3 py-2 flex items-center gap-2 text-xs ${
+              perfectEligible
+                ? 'bg-amber-400/10 border-amber-300/30 text-amber-100'
+                : 'bg-white/[0.04] border-white/10 text-slate-300/85'
+            }`}
+          >
+            <ShieldCheck
+              className={`w-3.5 h-3.5 shrink-0 ${
+                perfectEligible ? 'text-amber-300' : 'text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="leading-snug">{perfectStatusLabel}</span>
+          </div>
+        )}
+
         <GameButton variant="primary" fullWidth onClick={onResume}>
           <Play className="w-4 h-4" />
           Resume
@@ -84,6 +111,21 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
           <RotateCcw className="w-4 h-4" />
           Restart Level
         </GameButton>
+
+        {onToggleFavorite && (
+          <GameButton
+            variant="secondary"
+            fullWidth
+            onClick={onToggleFavorite}
+            aria-pressed={isFavorited}
+            data-testid="pause-favorite-btn"
+          >
+            <Heart
+              className={`w-4 h-4 ${isFavorited ? 'fill-rose-400 text-rose-300' : ''}`}
+            />
+            <span>{isFavorited ? 'Saved in Favorites' : 'Add to Favorites'}</span>
+          </GameButton>
+        )}
 
         <GameButton variant="secondary" fullWidth onClick={onOpenLevelSelect}>
           <Grid3X3 className="w-4 h-4" />

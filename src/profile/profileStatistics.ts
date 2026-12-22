@@ -18,15 +18,18 @@ export interface ProfileStatisticsSummary {
   waterStarsEarned: number;
   waterMaxStars: number;
   waterThreeStarClears: number;
+  waterPerfectClears: number;
   ballLevelsCompleted: number;
   ballTotalLevels: number;
   ballCompletionPercent: number;
   ballStarsEarned: number;
   ballMaxStars: number;
   ballThreeStarClears: number;
+  ballPerfectClears: number;
   totalStarsEarned: number;
   maxPossibleStars: number;
   totalThreeStarClears: number;
+  totalPerfectClears: number;
   threeStarRatePercent: number | null;
   totalMovesMade: number;
   averageMovesPerCompletedLevel: number | null;
@@ -52,9 +55,17 @@ export function computeProfileStatisticsSummary(
     profile.progression.water.records ?? {},
   ).filter((r) => r.completed && r.stars === 3).length;
 
+  const waterPerfectClears = Object.values(
+    profile.progression.water.records ?? {},
+  ).filter((r) => r.completed && r.perfect === true).length;
+
   const ballThreeStarClears = Object.values(
     profile.progression.ball.records ?? {},
   ).filter((r) => r.completed && r.stars === 3).length;
+
+  const ballPerfectClears = Object.values(
+    profile.progression.ball.records ?? {},
+  ).filter((r) => r.completed && r.perfect === true).length;
 
   const waterLevelsCompleted = waterSummary.completedCount;
   const ballLevelsCompleted = ballSummary.completedCount;
@@ -66,6 +77,7 @@ export function computeProfileStatisticsSummary(
   const totalStarsEarned = waterStarsEarned + ballStarsEarned;
   const maxPossibleStars = totalLevelsAvailable * 3;
   const totalThreeStarClears = waterThreeStarClears + ballThreeStarClears;
+  const totalPerfectClears = waterPerfectClears + ballPerfectClears;
 
   const totalMovesMade =
     typeof profile.statistics?.totalMovesMade === 'number' &&
@@ -101,6 +113,7 @@ export function computeProfileStatisticsSummary(
     waterStarsEarned,
     waterMaxStars: TOTAL_WATER_LEVELS * 3,
     waterThreeStarClears,
+    waterPerfectClears,
     ballLevelsCompleted,
     ballTotalLevels: TOTAL_BALL_LEVELS,
     ballCompletionPercent: Math.round(
@@ -109,9 +122,11 @@ export function computeProfileStatisticsSummary(
     ballStarsEarned,
     ballMaxStars: TOTAL_BALL_LEVELS * 3,
     ballThreeStarClears,
+    ballPerfectClears,
     totalStarsEarned,
     maxPossibleStars,
     totalThreeStarClears,
+    totalPerfectClears,
     threeStarRatePercent:
       totalLevelsCompleted > 0
         ? Math.round((totalThreeStarClears / totalLevelsCompleted) * 100)

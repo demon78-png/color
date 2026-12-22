@@ -58,6 +58,30 @@ export const ACHIEVEMENT_DEFINITIONS: AchievementDefinition[] = [
     target: 7,
     rewardCoins: 400,
   },
+  {
+    id: 'perfect_first',
+    title: 'Flawless Start',
+    description: 'Earn your first Perfect Level badge (3★ with no Undo, Hint, or Extra).',
+    category: 'general',
+    target: 1,
+    rewardCoins: 100,
+  },
+  {
+    id: 'perfect_water_10',
+    title: 'Pure Current',
+    description: 'Earn 10 Perfect Level badges in Water Sort.',
+    category: 'water',
+    target: 10,
+    rewardCoins: 250,
+  },
+  {
+    id: 'perfect_ball_10',
+    title: 'Precision Sphere',
+    description: 'Earn 10 Perfect Level badges in Ball Sort.',
+    category: 'ball',
+    target: 10,
+    rewardCoins: 250,
+  },
 ];
 
 export function createInitialAchievementsMap(): Record<string, AchievementProgress> {

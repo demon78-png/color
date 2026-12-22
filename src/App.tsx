@@ -34,6 +34,11 @@ import {
   type BackGuardPhase,
 } from './navigation/backNavigation';
 import { shouldShowWelcomeOnboarding } from './onboarding/onboardingConfig';
+import {
+  getCosmeticLookups,
+  resolveCustomizationWithUnlocks,
+} from './profile/profileCustomization';
+import { applyDocumentTheme } from './profile/themeService';
 import { isLevelPlayable } from './progression/levelCatalog';
 import { MainMenuScreen } from './screens/MainMenuScreen';
 import { clearActiveRun } from './storage/activeRunStorage';
@@ -86,6 +91,7 @@ export default function App() {
     resetOnboarding,
     chooseMode,
     chooseLevel,
+    toggleFavoriteLevel,
     completeWaterLevel,
     completeBallLevel,
     completeDailyChallenge,
@@ -110,6 +116,10 @@ export default function App() {
   const [levelSelectInitialMode, setLevelSelectInitialMode] = useState<GameMode>(
     profile.activeMode,
   );
+  const [profileInitialTarget, setProfileInitialTarget] = useState<{
+    tab: 'overview' | 'records' | 'achievements' | 'customize';
+    customizeCategory?: 'avatar' | 'frame' | 'background' | 'theme' | 'title' | 'badge';
+  }>({ tab: 'overview' });
   const [isPaused, setIsPaused] = useState(false);
   const [replayWelcomeOpen, setReplayWelcomeOpen] = useState(false);
   const [tutorialRequests, setTutorialRequests] = useState<{
@@ -325,6 +335,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [fullscreenSupported, handleToggleFullscreen, toggleMasterMute]);
 
+  const activeTheme = getCosmeticLookups(
+    resolveCustomizationWithUnlocks(profile, profile.customization),
+  ).theme;
+
+  useEffect(() => {
+    applyDocumentTheme(activeTheme.id, activeTheme.themeColorHex);
+  }, [activeTheme.id, activeTheme.themeColorHex]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -392,12 +410,22 @@ export default function App() {
 
   const navigateTo = useCallback(
     (next: AppScreen) => {
+      if (next === 'profile') {
+        setProfileInitialTarget({ tab: 'overview' });
+      }
       setIsPaused(false);
       setReturnScreen(screen);
       setScreen(next);
     },
     [screen],
   );
+
+  const handleOpenThemes = useCallback(() => {
+    setProfileInitialTarget({ tab: 'customize', customizeCategory: 'theme' });
+    setIsPaused(false);
+    setReturnScreen(screen);
+    setScreen('profile');
+  }, [screen]);
 
   const handleStartMode = useCallback(
     (mode: GameMode) => {
@@ -698,6 +726,7 @@ export default function App() {
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
             onAdvanceToLevel={(lvl: number) => chooseLevel('water', lvl)}
+            onToggleFavoriteLevel={(lvl: number) => toggleFavoriteLevel('water', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('water')}
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={returnToMainMenu}
@@ -722,6 +751,7 @@ export default function App() {
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
             onAdvanceToLevel={(lvl: number) => chooseLevel('ball', lvl)}
+            onToggleFavoriteLevel={(lvl: number) => toggleFavoriteLevel('ball', lvl)}
             onOpenLevelSelect={() => handleOpenLevelSelect('ball')}
             onOpenSettings={() => navigateTo('settings')}
             onReturnMainMenu={returnToMainMenu}
@@ -744,6 +774,7 @@ export default function App() {
             initialMode={levelSelectInitialMode}
             onBack={returnToMainMenu}
             onSelectLevel={handleSelectLevel}
+            onToggleFavoriteLevel={toggleFavoriteLevel}
           />
         )}
 
@@ -784,6 +815,8 @@ export default function App() {
           {ProfileScreen && (
             <ProfileScreen
             profile={profile}
+            initialTab={profileInitialTarget.tab}
+            initialCustomizeCategory={profileInitialTarget.customizeCategory}
             onBack={returnToMainMenu}
             onUpdateDisplayName={updateDisplayName}
             onUpdateCustomization={updateCustomization}
@@ -799,6 +832,7 @@ export default function App() {
               hasValidBackup={hasValidBackup}
               conflictInfo={conflictInfo}
               onBack={handleBackFromSettings}
+              onOpenThemes={handleOpenThemes}
               onUpdateSettings={updateSettings}
               onReplayWelcome={() => {
                 setIsPaused(false);

@@ -33,6 +33,20 @@ import {
   resetOnboardingPrompts,
 } from '../onboarding/onboardingConfig';
 import {
+  toggleFavoriteLevelInProfile,
+  type ToggleFavoriteResult,
+} from '../profile/favoriteLevels';
+import {
+  evaluatePerfectLevelUpdate,
+  isLevelPerfect,
+  type RunIntegrityFlags,
+} from '../profile/perfectLevels';
+import {
+  appendPersonalRecordEntry,
+  evaluatePersonalRecordUpdate,
+  sanitizeRecentRecords,
+} from '../profile/personalRecords';
+import {
   applyCustomizationUpdate,
   createInitialCustomizationState,
   resolveCustomizationWithUnlocks,
@@ -370,7 +384,15 @@ export interface WaterSortCompletionOutcome {
   leveledUp: boolean;
   isNewBestMoves: boolean;
   previousBestMoves: number | null;
+  completionTimeSeconds?: number | null;
+  isNewBestTime?: boolean;
+  previousBestTimeSeconds?: number | null;
+  isFirstRecord?: boolean;
   newlyUnlockedAchievements?: AchievementDefinition[];
+  perfectEarnedThisRun?: boolean;
+  isNewlyPerfect?: boolean;
+  alreadyPerfect?: boolean;
+  perfectMissedReasons?: string[];
 }
 
 export type LevelCompletionOutcome = WaterSortCompletionOutcome;
@@ -382,6 +404,9 @@ function completeModeLevel(
   movesUsed: number,
   parMoves: number,
   nowIso: string = new Date().toISOString(),
+  completionTimeSeconds?: number | null,
+  runIntegrity?: Partial<RunIntegrityFlags> | null,
+  extraContainersAdded: number = 0,
 ): LevelCompletionOutcome {
   const safeMoves = Math.max(1, Math.floor(movesUsed));
   const prevRecord = getLevelProgress(profile.progression[mode], levelNumber);
@@ -390,8 +415,22 @@ function completeModeLevel(
   ).level;
   const starsEarned = calculateStarsForMoves(safeMoves, parMoves);
   const isFirstClear = !prevRecord.completed;
-  const isNewBestMoves =
-    prevRecord.bestMoves === null || safeMoves < prevRecord.bestMoves;
+  const recordEval = evaluatePersonalRecordUpdate(
+    prevRecord,
+    safeMoves,
+    completionTimeSeconds,
+  );
+  const perfectEval = evaluatePerfectLevelUpdate(
+    prevRecord,
+    {
+      starsEarned,
+      movesUsed: safeMoves,
+      parMoves,
+      flags: runIntegrity,
+      extraContainersAdded,
+    },
+    nowIso,
+  );
 
   const nextModeProg = recordLevelCompletion(
     profile.progression[mode],
@@ -399,6 +438,15 @@ function completeModeLevel(
     safeMoves,
     starsEarned,
     nowIso,
+    recordEval.nextBestTimeSeconds !== null && recordEval.isNewBestTime
+      ? recordEval.nextBestTimeSeconds
+      : completionTimeSeconds,
+    perfectEval.nextPerfect
+      ? {
+          perfect: true,
+          perfectAchievedAtIso: perfectEval.nextPerfectAchievedAtIso,
+        }
+      : undefined,
   );
 
   const nextProgression = {
@@ -477,6 +525,61 @@ function completeModeLevel(
     };
   }
 
+  const waterPerfectCount = Object.values(nextProgression.water.records).filter((r) =>
+    isLevelPerfect(r),
+  ).length;
+  const ballPerfectCount = Object.values(nextProgression.ball.records).filter((r) =>
+    isLevelPerfect(r),
+  ).length;
+  const totalPerfectCount = waterPerfectCount + ballPerfectCount;
+
+  if (nextAchievements.perfect_first) {
+    const unlocked = totalPerfectCount >= nextAchievements.perfect_first.target;
+    nextAchievements.perfect_first = {
+      ...nextAchievements.perfect_first,
+      progress: Math.min(totalPerfectCount, nextAchievements.perfect_first.target),
+      unlocked: nextAchievements.perfect_first.unlocked || unlocked,
+      unlockedAtIso:
+        nextAchievements.perfect_first.unlockedAtIso ?? (unlocked ? nowIso : null),
+    };
+  }
+  if (mode === 'water' && nextAchievements.perfect_water_10) {
+    const unlocked = waterPerfectCount >= nextAchievements.perfect_water_10.target;
+    nextAchievements.perfect_water_10 = {
+      ...nextAchievements.perfect_water_10,
+      progress: Math.min(waterPerfectCount, nextAchievements.perfect_water_10.target),
+      unlocked: nextAchievements.perfect_water_10.unlocked || unlocked,
+      unlockedAtIso:
+        nextAchievements.perfect_water_10.unlockedAtIso ?? (unlocked ? nowIso : null),
+    };
+  }
+  if (mode === 'ball' && nextAchievements.perfect_ball_10) {
+    const unlocked = ballPerfectCount >= nextAchievements.perfect_ball_10.target;
+    nextAchievements.perfect_ball_10 = {
+      ...nextAchievements.perfect_ball_10,
+      progress: Math.min(ballPerfectCount, nextAchievements.perfect_ball_10.target),
+      unlocked: nextAchievements.perfect_ball_10.unlocked || unlocked,
+      unlockedAtIso:
+        nextAchievements.perfect_ball_10.unlockedAtIso ?? (unlocked ? nowIso : null),
+    };
+  }
+
+  const nextRecentRecords = recordEval.metric
+    ? appendPersonalRecordEntry(sanitizeRecentRecords(profile.recentRecords), {
+        id: `${mode}:${levelNumber}:${recordEval.metric}:${nowIso}`,
+        mode,
+        levelNumber,
+        metric: recordEval.metric,
+        moves: safeMoves,
+        timeSeconds: recordEval.isNewBestTime
+          ? recordEval.nextBestTimeSeconds
+          : recordEval.nextBestTimeSeconds ?? null,
+        stars: (Math.max(1, starsEarned) as 1 | 2 | 3),
+        achievedAtIso: nowIso,
+        isFirstRecord: recordEval.isFirstRecord,
+      })
+    : profile.recentRecords;
+
   let updatedProfile: PlayerProfile = {
     ...profile,
     lastActiveIso: nowIso,
@@ -490,6 +593,7 @@ function completeModeLevel(
     },
     progression: nextProgression,
     achievements: nextAchievements,
+    ...(nextRecentRecords !== undefined ? { recentRecords: nextRecentRecords } : {}),
   };
 
   let firstClearCoinsAwarded = 0;
@@ -562,9 +666,22 @@ function completeModeLevel(
     previousLevel,
     currentLevel,
     leveledUp: currentLevel > previousLevel,
-    isNewBestMoves,
-    previousBestMoves: prevRecord.bestMoves,
+    isNewBestMoves: recordEval.isNewBestMoves,
+    previousBestMoves: recordEval.previousBestMoves,
+    completionTimeSeconds:
+      typeof completionTimeSeconds === 'number' &&
+      Number.isFinite(completionTimeSeconds) &&
+      completionTimeSeconds >= 1
+        ? Math.floor(completionTimeSeconds)
+        : null,
+    isNewBestTime: recordEval.isNewBestTime,
+    previousBestTimeSeconds: recordEval.previousBestTimeSeconds,
+    isFirstRecord: recordEval.isFirstRecord,
     newlyUnlockedAchievements,
+    perfectEarnedThisRun: perfectEval.achievedThisRun,
+    isNewlyPerfect: perfectEval.isNewlyPerfect,
+    alreadyPerfect: perfectEval.alreadyPerfect,
+    perfectMissedReasons: perfectEval.missedReasons,
     profile: updatedProfile,
   };
 }
@@ -575,8 +692,21 @@ export function completeWaterSortLevel(
   movesUsed: number,
   parMoves: number,
   nowIso: string = new Date().toISOString(),
+  completionTimeSeconds?: number | null,
+  runIntegrity?: Partial<RunIntegrityFlags> | null,
+  extraContainersAdded: number = 0,
 ): WaterSortCompletionOutcome {
-  return completeModeLevel(profile, 'water', levelNumber, movesUsed, parMoves, nowIso);
+  return completeModeLevel(
+    profile,
+    'water',
+    levelNumber,
+    movesUsed,
+    parMoves,
+    nowIso,
+    completionTimeSeconds,
+    runIntegrity,
+    extraContainersAdded,
+  );
 }
 
 export function completeBallSortLevel(
@@ -585,6 +715,27 @@ export function completeBallSortLevel(
   movesUsed: number,
   parMoves: number,
   nowIso: string = new Date().toISOString(),
+  completionTimeSeconds?: number | null,
+  runIntegrity?: Partial<RunIntegrityFlags> | null,
+  extraContainersAdded: number = 0,
 ): LevelCompletionOutcome {
-  return completeModeLevel(profile, 'ball', levelNumber, movesUsed, parMoves, nowIso);
+  return completeModeLevel(
+    profile,
+    'ball',
+    levelNumber,
+    movesUsed,
+    parMoves,
+    nowIso,
+    completionTimeSeconds,
+    runIntegrity,
+    extraContainersAdded,
+  );
+}
+
+export function toggleProfileFavoriteLevel(
+  profile: PlayerProfile,
+  mode: GameMode,
+  levelNumber: number,
+): ToggleFavoriteResult {
+  return toggleFavoriteLevelInProfile(profile, mode, levelNumber);
 }

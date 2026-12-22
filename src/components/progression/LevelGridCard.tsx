@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Clock, Lock, Play, Star } from 'lucide-react';
+import { Check, Clock, Heart, Lock, Play, ShieldCheck, Star } from 'lucide-react';
 import type { LevelCardDescriptor } from '../../progression/levelSelectionSummary';
 import type { GameMode } from '../../types/game';
 import { formatDifficultyLabel } from '../../utils/format';
@@ -8,6 +8,8 @@ interface LevelGridCardProps {
   mode: GameMode;
   descriptor: LevelCardDescriptor;
   isHighlighted?: boolean;
+  isFavorited?: boolean;
+  isPerfect?: boolean;
   onSelect: (levelNumber: number) => void;
 }
 
@@ -15,6 +17,8 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
   mode,
   descriptor,
   isHighlighted = false,
+  isFavorited = false,
+  isPerfect,
   onSelect,
 }) => {
   const {
@@ -29,7 +33,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
   const modeLabel = mode === 'water' ? 'Water Sort' : 'Ball Sort';
   const difficultyLabel = formatDifficultyLabel(difficulty);
 
-  const ariaDescription = !playable
+  const baseAria = !playable
     ? `${modeLabel} Level ${levelNumber}, unavailable`
     : state === 'current'
       ? `${modeLabel} Level ${levelNumber}, ${difficultyLabel}, current level, ${stars} of 3 stars`
@@ -38,6 +42,11 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
         : state === 'unlocked'
           ? `${modeLabel} Level ${levelNumber}, ${difficultyLabel}, unlocked`
           : `${modeLabel} Level ${levelNumber}, ${difficultyLabel}, locked`;
+  const perfectBadge = isPerfect ?? Boolean(descriptor.perfect);
+  const ariaParts = [baseAria];
+  if (perfectBadge) ariaParts.push('Perfect badge');
+  if (isFavorited) ariaParts.push('favorited');
+  const ariaDescription = ariaParts.join(', ');
 
   const surfaceClass =
     state === 'current'
@@ -58,6 +67,8 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
       disabled={!canEnter}
       data-testid={`level-card-${levelNumber}`}
       data-level-state={state}
+      data-level-favorited={isFavorited ? 'true' : undefined}
+      data-level-perfect={perfectBadge ? 'true' : undefined}
       onClick={() => {
         if (canEnter) {
           onSelect(levelNumber);
@@ -66,8 +77,8 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
       aria-label={ariaDescription}
       title={
         canEnter && bestMoves !== null
-          ? `Level ${levelNumber} (${difficultyLabel}) · Best: ${bestMoves} moves`
-          : `Level ${levelNumber} (${difficultyLabel})`
+          ? `Level ${levelNumber} (${difficultyLabel}) · Best: ${bestMoves} moves${perfectBadge ? ' · Perfect badge' : ''}${isFavorited ? ' · Favorited' : ''}`
+          : `Level ${levelNumber} (${difficultyLabel})${perfectBadge ? ' · Perfect badge' : ''}${isFavorited ? ' · Favorited' : ''}`
       }
       className={`relative min-h-[76px] sm:min-h-[82px] rounded-2xl px-1.5 py-2 flex flex-col items-center justify-between border transition-[background-color,border-color,transform] duration-150 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 focus-visible:ring-offset-[#070b1a] ${surfaceClass} ${
         isHighlighted ? 'ring-2 ring-amber-300 border-amber-300/90' : ''
@@ -75,26 +86,36 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
     >
       {/* Top corner state cue */}
       <div className="w-full flex items-center justify-between px-1 min-h-[14px]" aria-hidden="true">
-        <span className="text-[9px] font-medium uppercase tracking-wider text-slate-400/80">
-          {state === 'current' ? (
+        <span className="inline-flex items-center gap-0.5 text-[9px] font-medium uppercase tracking-wider text-slate-400/80">
+          {isFavorited && (
+            <Heart className="w-2.5 h-2.5 fill-rose-400 text-rose-300 shrink-0" />
+          )}
+          {state === 'current' && !isFavorited && !perfectBadge ? (
             <span className={mode === 'water' ? 'text-sky-200 font-semibold' : 'text-purple-200 font-semibold'}>
               Play
             </span>
-          ) : (
-            ''
-          )}
+          ) : null}
+          {state === 'current' && perfectBadge ? (
+            <ShieldCheck className="w-3 h-3 text-amber-300 shrink-0" />
+          ) : null}
         </span>
-        {state === 'current' ? (
-          <Play
-            className={`w-2.5 h-2.5 fill-current ${
-              mode === 'water' ? 'text-sky-300' : 'text-purple-300'
-            }`}
-          />
-        ) : state === 'completed' ? (
-          <Check className="w-3 h-3 text-emerald-300" />
-        ) : state === 'locked' && playable ? (
-          <Lock className="w-2.5 h-2.5 text-slate-400" />
-        ) : null}
+        <span className="inline-flex items-center gap-0.5">
+          {state === 'current' ? (
+            <Play
+              className={`w-2.5 h-2.5 fill-current ${
+                mode === 'water' ? 'text-sky-300' : 'text-purple-300'
+              }`}
+            />
+          ) : state === 'completed' ? (
+            perfectBadge ? (
+              <ShieldCheck className="w-3 h-3 text-amber-300" />
+            ) : (
+              <Check className="w-3 h-3 text-emerald-300" />
+            )
+          ) : state === 'locked' && playable ? (
+            <Lock className="w-2.5 h-2.5 text-slate-400" />
+          ) : null}
+        </span>
       </div>
 
       {/* Level Numeral */}
