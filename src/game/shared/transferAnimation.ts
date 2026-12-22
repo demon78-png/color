@@ -72,9 +72,28 @@ export function easeOutBack(t: number, overshoot = 1.45): number {
   return 1 + c3 * Math.pow(x - 1, 3) + overshoot * Math.pow(x - 1, 2);
 }
 
+export const WATER_POUR_MIN_DURATION_MS = 640;
+export const WATER_POUR_MAX_DURATION_MS = 925;
+export const MAX_CONCURRENT_WATER_POURS = 3;
+
 export function computeWaterPourDurationMs(amount: number): number {
   const safeAmount = Math.max(1, Math.min(4, Math.round(amount)));
-  return 640 + (safeAmount - 1) * 95;
+  return WATER_POUR_MIN_DURATION_MS + (safeAmount - 1) * 95;
+}
+
+/**
+ * Computes the victory modal reveal delay so 3-unit (830ms) and 4-unit (925ms)
+ * pours finish completely before the modal opens, while keeping reduced motion immediate.
+ */
+export function computeWaterVictoryDelayMs(
+  durationMs: number,
+  reducedMotion: boolean,
+): number {
+  if (reducedMotion) return 20;
+  const safeDuration = Number.isFinite(durationMs)
+    ? Math.max(WATER_POUR_MIN_DURATION_MS, Math.round(durationMs))
+    : WATER_POUR_MIN_DURATION_MS;
+  return safeDuration + 40;
 }
 
 export const BALL_TRANSFER_MIN_DURATION_MS = 460;
@@ -252,8 +271,9 @@ export function computeWaterPourFrame(
   const direction: TransferDirection = destCenterX < sourceCenterX ? 'left' : 'right';
   const sign = direction === 'right' ? 1 : -1;
 
-  // Target pouring anchor: place tilted bottle mouth cleanly above & beside destination opening
+  // Target pouring anchor: keep the tilted bottle mouth locked cleanly above the destination opening
   const destRimY = destRect.top + (WATER_BOTTLE_SVG.rimCenterY / WATER_BOTTLE_SVG.viewBoxHeight) * destRect.height;
+  const targetSpoutX = destCenterX - sign * Math.max(3, destRect.width * 0.04);
   const targetSpoutY = destRimY - Math.max(16, destRect.height * 0.14);
   const spoutOffsetLocal =
     direction === 'right' ? WATER_BOTTLE_SVG.rimRightX - WATER_BOTTLE_SVG.pivotX : WATER_BOTTLE_SVG.rimLeftX - WATER_BOTTLE_SVG.pivotX;
@@ -261,25 +281,32 @@ export function computeWaterPourFrame(
   const baseAngleDeg = sign * 54;
   const maxAngleDeg = sign * (61 + Math.min(8, spec.amount * 2));
 
-  // Estimate rotated spout offset from bottle top-left at mid-pour angle
-  const midRad = ((baseAngleDeg + maxAngleDeg) * 0.5 * Math.PI) / 180;
   const pivotLocalX = (WATER_BOTTLE_SVG.pivotX / WATER_BOTTLE_SVG.viewBoxWidth) * sourceRect.width;
   const pivotLocalY = (WATER_BOTTLE_SVG.pivotY / WATER_BOTTLE_SVG.viewBoxHeight) * sourceRect.height;
   const mouthLocalX =
     pivotLocalX + (spoutOffsetLocal / WATER_BOTTLE_SVG.viewBoxWidth) * sourceRect.width;
   const mouthLocalY =
     (WATER_BOTTLE_SVG.rimCenterY / WATER_BOTTLE_SVG.viewBoxHeight) * sourceRect.height;
-  const rotatedMouthOffset = rotatePoint(
-    { x: mouthLocalX, y: mouthLocalY },
-    { x: pivotLocalX, y: pivotLocalY },
-    midRad,
-  );
 
-  const pourAnchorX = destCenterX - sign * Math.max(3, destRect.width * 0.04) - rotatedMouthOffset.x;
-  const pourAnchorY = targetSpoutY - rotatedMouthOffset.y;
+  const getPourAnchorForAngle = (deg: number): Point2D => {
+    const rotated = rotatePoint(
+      { x: mouthLocalX, y: mouthLocalY },
+      { x: pivotLocalX, y: pivotLocalY },
+      (deg * Math.PI) / 180,
+    );
+    return {
+      x: targetSpoutX - rotated.x,
+      y: targetSpoutY - rotated.y,
+    };
+  };
+
+  const approachAnchor = getPourAnchorForAngle(baseAngleDeg);
+  const returnAnchor = getPourAnchorForAngle(maxAngleDeg);
 
   const approachEnd = 0.25;
   const pourEnd = 0.74;
+  const peakWaveAmplitude = 2.8 + Math.min(1.6, spec.amount * 0.45);
+  const endPourRipple = 0.92 * 0.38;
 
   let phase: WaterPourFrame['phase'] = 'approach';
   let bottleX = sourceRect.left;
@@ -289,35 +316,44 @@ export function computeWaterPourFrame(
   let streamActive = false;
   let streamOpacity = 0;
   let rippleIntensity = 0;
+  let waveAmplitude = 0.6;
 
   if (t < approachEnd) {
     phase = 'approach';
     const p = easeInOutCubic(t / approachEnd);
     const liftArc = Math.sin(p * Math.PI) * Math.min(28, sourceRect.height * 0.16);
-    bottleX = lerp(sourceRect.left, pourAnchorX, p);
-    bottleY = lerp(sourceRect.top, pourAnchorY, p) - liftArc;
+    bottleX = lerp(sourceRect.left, approachAnchor.x, p);
+    bottleY = lerp(sourceRect.top, approachAnchor.y, p) - liftArc;
     angleDeg = lerp(0, baseAngleDeg, p);
     pourProgress = 0;
+    waveAmplitude = 0.6;
   } else if (t <= pourEnd) {
     phase = 'pour';
     const p = clamp01((t - approachEnd) / (pourEnd - approachEnd));
     pourProgress = easeInOutCubic(p);
-    bottleX = pourAnchorX;
-    bottleY = pourAnchorY + Math.sin(p * Math.PI) * 2.5;
     angleDeg = lerp(baseAngleDeg, maxAngleDeg, easeOutCubic(p));
+    // Re-solve bottle translation from the live angle so the spout stays locked over the target opening
+    const liveAnchor = getPourAnchorForAngle(angleDeg);
+    bottleX = liveAnchor.x;
+    bottleY = liveAnchor.y + Math.sin(p * Math.PI) * 2.5;
     streamActive = true;
     const fadeIn = clamp01(p / 0.14);
     const fadeOut = clamp01((1 - p) / 0.16);
     streamOpacity = Math.min(fadeIn, fadeOut) * 0.96;
-    rippleIntensity = Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.92;
+    rippleIntensity =
+      p < 0.7
+        ? Math.sin((p / 0.7) * Math.PI * 0.5) * 0.92
+        : lerp(0.92, endPourRipple, (p - 0.7) / 0.3);
+    waveAmplitude = lerp(0.6, peakWaveAmplitude, clamp01(p / 0.16));
   } else {
     phase = 'return';
     const p = easeInOutCubic((t - pourEnd) / (1 - pourEnd));
-    bottleX = lerp(pourAnchorX, sourceRect.left, p);
-    bottleY = lerp(pourAnchorY, sourceRect.top, p) - Math.sin(p * Math.PI) * 14;
+    bottleX = lerp(returnAnchor.x, sourceRect.left, p);
+    bottleY = lerp(returnAnchor.y, sourceRect.top, p) - Math.sin(p * Math.PI) * 14;
     angleDeg = lerp(maxAngleDeg, 0, p);
     pourProgress = 1;
-    rippleIntensity = Math.max(0, (1 - p * 1.45) * 0.4);
+    rippleIntensity = Math.max(0, (1 - p * 1.45) * endPourRipple);
+    waveAmplitude = Math.max(0, (1 - (t - pourEnd) / (1 - pourEnd)) * peakWaveAmplitude);
   }
 
   const sourceBeforeCount = spec.sourceBeforeLayers.length;
@@ -348,12 +384,6 @@ export function computeWaterPourFrame(
     thicknessBase * scaleFactor * (streamActive ? Math.max(0.55, Math.min(1, streamOpacity * 1.15)) : 0);
 
   const wavePhase = t * Math.PI * 10;
-  const waveAmplitude =
-    phase === 'pour'
-      ? 2.8 + Math.min(1.6, spec.amount * 0.45)
-      : phase === 'return'
-        ? Math.max(0, (1 - (t - pourEnd) / (1 - pourEnd)) * 3.1)
-        : 0.6;
 
   return {
     phase,
@@ -373,6 +403,93 @@ export function computeWaterPourFrame(
     wavePhase,
     rippleIntensity,
   };
+}
+
+/**
+ * Builds a parametric inner-neck liquid ribbon connecting the draining source liquid
+ * to the flared pouring lip, adjusting curvature and depth with bottle angle and fill ratio.
+ */
+export function buildWaterNeckFlowPath(
+  direction: TransferDirection,
+  angleDeg: number,
+  sourceLevelUnits: number,
+  capacity: number,
+): string {
+  const safeCap = Math.max(1, capacity);
+  const fillRatio = clamp01(sourceLevelUnits / safeCap);
+  const tiltRatio = clamp01((Math.abs(angleDeg) - 42) / 30);
+
+  const lipInnerX = direction === 'right' ? 63.5 : 32.5;
+  const lipOuterX = direction === 'right' ? 69.5 : 26.5;
+  const lipInnerY = 25.5 + (1 - tiltRatio) * 1.5;
+  const lipOuterY = 27.0 + (1 - tiltRatio) * 1.6;
+
+  // Reach slightly deeper along the pouring wall as the bottle drains so the ribbon
+  // stays visually anchored to the tilting liquid surface instead of floating in the neck.
+  const shoulderDepth = 58 + (1 - fillRatio) * 26 + tiltRatio * 6;
+  const innerShoulderX = direction === 'right' ? 50 - fillRatio * 6 : 46 + fillRatio * 6;
+  const outerShoulderX = direction === 'right' ? 72.5 - (1 - tiltRatio) * 2.5 : 23.5 + (1 - tiltRatio) * 2.5;
+  const outerShoulderY = shoulderDepth + 14 + fillRatio * 4;
+
+  const ctrlInnerX = direction === 'right' ? 60 + tiltRatio * 2.5 : 36 - tiltRatio * 2.5;
+  const ctrlInnerY = lerp(shoulderDepth, lipInnerY, 0.48);
+  const ctrlOuterX = direction === 'right' ? 71.0 + tiltRatio * 1.0 : 25.0 - tiltRatio * 1.0;
+  const ctrlOuterY = lerp(outerShoulderY, lipOuterY, 0.52);
+
+  return [
+    `M ${innerShoulderX.toFixed(1)} ${shoulderDepth.toFixed(1)}`,
+    `Q ${ctrlInnerX.toFixed(1)} ${ctrlInnerY.toFixed(1)} ${lipInnerX.toFixed(1)} ${lipInnerY.toFixed(1)}`,
+    `L ${lipOuterX.toFixed(1)} ${lipOuterY.toFixed(1)}`,
+    `Q ${ctrlOuterX.toFixed(1)} ${ctrlOuterY.toFixed(1)} ${outerShoulderX.toFixed(1)} ${outerShoulderY.toFixed(1)}`,
+    'Z',
+  ].join(' ');
+}
+
+/**
+ * Resolves active Water Sort pours when a new move starts rapidly.
+ * - Drops any earlier pour that shares a source or destination bottle with the new move
+ *   so the same bottle never shows conflicting heights or duplicate overlays.
+ * - Keeps disjoint concurrent pours running smoothly side-by-side.
+ * - Caps concurrency strictly at MAX_CONCURRENT_WATER_POURS.
+ */
+export function resolveNextWaterPours(
+  current: readonly ActiveWaterPourTransfer[],
+  next: ActiveWaterPourTransfer,
+  maxConcurrent: number = MAX_CONCURRENT_WATER_POURS,
+): ActiveWaterPourTransfer[] {
+  const safeMax = Math.max(1, maxConcurrent);
+  const kept = current.filter(
+    (item) =>
+      item.fromIndex !== next.fromIndex &&
+      item.fromIndex !== next.toIndex &&
+      item.toIndex !== next.fromIndex &&
+      item.toIndex !== next.toIndex,
+  );
+  const combined = [...kept, next];
+  return combined.length > safeMax
+    ? combined.slice(combined.length - safeMax)
+    : combined;
+}
+
+/**
+ * Returns the static board display state for a Water Sort bottle while one or more
+ * pour overlays are active, preventing duplicated rising liquid and showing source ghosts.
+ */
+export function getWaterBottleDisplayState(
+  layers: PuzzleColorId[],
+  bottleIndex: number,
+  activePours: readonly ActiveWaterPourTransfer[],
+): { isSourceGhost: boolean; displayedLayers: PuzzleColorId[] } {
+  for (let i = 0; i < activePours.length; i += 1) {
+    const pour = activePours[i];
+    if (pour.fromIndex === bottleIndex) {
+      return { isSourceGhost: true, displayedLayers: layers };
+    }
+    if (pour.toIndex === bottleIndex) {
+      return { isSourceGhost: false, displayedLayers: pour.destBeforeLayers };
+    }
+  }
+  return { isSourceGhost: false, displayedLayers: layers };
 }
 
 export interface BallTransferFrame {

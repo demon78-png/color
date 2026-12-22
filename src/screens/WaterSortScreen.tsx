@@ -60,6 +60,8 @@ import {
 } from '../game/shared/gameplayPolish';
 import {
   computeWaterPourDurationMs,
+  computeWaterVictoryDelayMs,
+  resolveNextWaterPours,
   type ActiveWaterPourTransfer,
 } from '../game/shared/transferAnimation';
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
@@ -229,14 +231,14 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         : 'Tap a bottle to select its top liquid, then tap another bottle to pour.',
   );
   const [pouringMove, setPouringMove] = useState<ActivePourAnimation | null>(null);
-  const [activePour, setActivePour] = useState<ActiveWaterPourTransfer | null>(null);
+  const [activePours, setActivePours] = useState<ActiveWaterPourTransfer[]>([]);
   const [invalidBottleIndex, setInvalidBottleIndex] = useState<number | null>(null);
   const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(
     null,
   );
 
-  const pourTimerRef = useRef<number | null>(null);
+  const pourTimersRef = useRef<Map<number, number>>(new Map());
   const invalidTimerRef = useRef<number | null>(null);
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
@@ -266,14 +268,18 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
   const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
 
-  const clearTransientTimers = useCallback(() => {
+  const clearPourTimers = useCallback(() => {
     pourTokenRef.current += 1;
+    for (const timerId of pourTimersRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    pourTimersRef.current.clear();
+  }, []);
+
+  const clearTransientTimers = useCallback(() => {
+    clearPourTimers();
     invalidTokenRef.current += 1;
     completeTokenRef.current += 1;
-    if (pourTimerRef.current !== null) {
-      window.clearTimeout(pourTimerRef.current);
-      pourTimerRef.current = null;
-    }
     if (invalidTimerRef.current !== null) {
       window.clearTimeout(invalidTimerRef.current);
       invalidTimerRef.current = null;
@@ -286,19 +292,28 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       window.clearTimeout(victoryTimerRef.current);
       victoryTimerRef.current = null;
     }
-  }, []);
+  }, [clearPourTimers]);
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
   const handlePourComplete = useCallback((transferId: number) => {
-    setActivePour((prev) => (prev && prev.id === transferId ? null : prev));
+    const timerId = pourTimersRef.current.get(transferId);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      pourTimersRef.current.delete(transferId);
+    }
+    setActivePours((prev) =>
+      prev.some((item) => item.id === transferId)
+        ? prev.filter((item) => item.id !== transferId)
+        : prev,
+    );
   }, []);
 
   useEffect(() => {
     if (paused) {
       clearTransientTimers();
       setPouringMove(null);
-      setActivePour(null);
+      setActivePours([]);
       setInvalidBottleIndex(null);
       setJustCompletedIndex(null);
     }
@@ -388,7 +403,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setPouringMove(null);
-      setActivePour(null);
+      setActivePours([]);
       setInvalidBottleIndex(null);
       setJustCompletedIndex(null);
       setHintMove(null);
@@ -426,7 +441,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         recordedWinForRunRef.current = false;
         resetRunTimer(0);
         resetRunFlags();
-        setActivePour(null);
+        clearPourTimers();
+        setActivePours([]);
         setPouringMove(null);
         setGameState(
           createInitialWaterSortState({
@@ -571,9 +587,8 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
 
         if (!reducedMotion) {
           const animKey = (animKeyRef.current += 1);
-          const token = (pourTokenRef.current += 1);
-          setPouringMove(null);
-          setActivePour({
+          const token = pourTokenRef.current;
+          const nextTransfer: ActiveWaterPourTransfer = {
             id: animKey,
             fromIndex: move.fromIndex,
             toIndex: move.toIndex,
@@ -585,18 +600,34 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
             destBeforeLayers: current.bottles[move.toIndex],
             destAfterLayers: result.state.bottles[move.toIndex],
             durationMs,
-          });
-          if (pourTimerRef.current !== null) {
-            window.clearTimeout(pourTimerRef.current);
-          }
-          // Safety fallback in case requestAnimationFrame is throttled in a background tab.
-          pourTimerRef.current = window.setTimeout(() => {
-            if (shouldClearAnimationToken(pourTokenRef.current, token)) {
-              setActivePour((prev) => (prev && prev.id === animKey ? null : prev));
+          };
+          setPouringMove(null);
+          setActivePours((prev) => {
+            const nextList = resolveNextWaterPours(prev, nextTransfer);
+            const activeIds = new Set(nextList.map((item) => item.id));
+            for (const [id, timerId] of pourTimersRef.current.entries()) {
+              if (!activeIds.has(id)) {
+                window.clearTimeout(timerId);
+                pourTimersRef.current.delete(id);
+              }
             }
-          }, durationMs + 180);
+            return nextList;
+          });
+          // Per-pour safety fallback in case requestAnimationFrame is throttled in a background tab.
+          const fallbackTimerId = window.setTimeout(() => {
+            pourTimersRef.current.delete(animKey);
+            if (shouldClearAnimationToken(pourTokenRef.current, token)) {
+              setActivePours((prev) =>
+                prev.some((item) => item.id === animKey)
+                  ? prev.filter((item) => item.id !== animKey)
+                  : prev,
+              );
+            }
+          }, durationMs + 220);
+          pourTimersRef.current.set(animKey, fallbackTimerId);
         } else {
-          setActivePour(null);
+          clearPourTimers();
+          setActivePours([]);
           setPouringMove(null);
         }
 
@@ -628,7 +659,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
               soundService.play('victory');
               setVictoryOpen(true);
             },
-            reducedMotion ? 20 : Math.min(durationMs + 40, 760),
+            computeWaterVictoryDelayMs(durationMs, reducedMotion),
           );
         } else {
           if (isBottleCompleted(result.state.bottles[move.toIndex], result.state.capacity)) {
@@ -653,6 +684,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       }
     },
     [
+      clearPourTimers,
       flushPlayTime,
       getRunElapsedMs,
       isPlayableBoard,
@@ -674,7 +706,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
     resetRunTimer(0);
     resetRunFlags();
     setPouringMove(null);
-    setActivePour(null);
+    setActivePours([]);
     setInvalidBottleIndex(null);
     setJustCompletedIndex(null);
     setHintMove(null);
@@ -714,18 +746,18 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       markRunFlag('undo');
       soundService.play('undo');
       soundService.pulseHaptic('light');
-      pourTokenRef.current += 1;
+      clearPourTimers();
       invalidTokenRef.current += 1;
       completeTokenRef.current += 1;
       setHintMove(null);
       setPouringMove(null);
-      setActivePour(null);
+      setActivePours([]);
       setInvalidBottleIndex(null);
       setJustCompletedIndex(null);
       setGameState(undoRes.state);
       setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
     },
-    [markRunFlag, onUseBooster],
+    [clearPourTimers, markRunFlag, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -785,9 +817,9 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
       markRunFlag('extra');
       soundService.play('extra_container');
       soundService.pulseHaptic('medium');
-      pourTokenRef.current += 1;
+      clearPourTimers();
       setPouringMove(null);
-      setActivePour(null);
+      setActivePours([]);
       setInvalidBottleIndex(null);
       setHintMove(null);
       setGameState(addedRes.state);
@@ -795,7 +827,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         `Extra Bottle added (Bottle ${addedRes.newBottleIndex + 1}) · Pour any top liquid inside.`,
       );
     },
-    [markRunFlag, onUseBooster],
+    [clearPourTimers, markRunFlag, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -1163,7 +1195,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 completedIndices={completedIndices}
                 justCompletedIndex={justCompletedIndex}
                 pouringMove={pouringMove}
-                activePour={activePour}
+                activePours={activePours}
                 onPourComplete={handlePourComplete}
                 invalidBottleIndex={invalidBottleIndex}
                 hintMove={hintMove}

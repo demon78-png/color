@@ -1,6 +1,9 @@
 import React, { useCallback, useId, useRef } from 'react';
 import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
-import type { ActiveWaterPourTransfer } from '../../game/shared/transferAnimation';
+import {
+  getWaterBottleDisplayState,
+  type ActiveWaterPourTransfer,
+} from '../../game/shared/transferAnimation';
 import type { PuzzleColorId } from '../../types/game';
 import { PuzzleSvgGradientDefs } from '../shared/PuzzleSvgGradientDefs';
 import { WaterBottleSvg } from './WaterBottleSvg';
@@ -24,6 +27,7 @@ interface WaterSortBoardPreviewProps {
   justCompletedIndex?: number | null;
   pouringMove?: ActivePourAnimation | null;
   activePour?: ActiveWaterPourTransfer | null;
+  activePours?: readonly ActiveWaterPourTransfer[];
   onPourComplete?: (transferId: number) => void;
   invalidBottleIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
@@ -42,6 +46,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
   justCompletedIndex = null,
   pouringMove = null,
   activePour = null,
+  activePours,
   onPourComplete,
   invalidBottleIndex = null,
   hintMove = null,
@@ -56,7 +61,14 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
     },
     [onPourComplete],
   );
-  const livePour = !reducedMotion ? activePour : null;
+  const livePours: readonly ActiveWaterPourTransfer[] = !reducedMotion
+    ? activePours && activePours.length > 0
+      ? activePours
+      : activePour
+        ? [activePour]
+        : []
+    : [];
+  const hasLivePour = livePours.length > 0;
   const gradientPrefix = `ws-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onBottleTap === 'function';
   const compact = containers.length >= 9;
@@ -105,9 +117,8 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             : hintMove?.toIndex === idx
               ? 'to'
               : null;
-        const isPourSourceGhost = Boolean(livePour && livePour.fromIndex === idx);
-        const isLivePourDest = Boolean(livePour && livePour.toIndex === idx);
-        const displayedLayers = isLivePourDest ? livePour!.destBeforeLayers : layers;
+        const { isSourceGhost: isPourSourceGhost, displayedLayers } =
+          getWaterBottleDisplayState(layers, idx, livePours);
 
         return (
           <WaterBottleSvg
@@ -128,13 +139,13 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             )}
             isCompleted={Boolean(completedIndices?.[idx])}
             justCompleted={justCompletedIndex === idx}
-            isPourSource={!livePour && pouringMove?.fromIndex === idx}
+            isPourSource={!hasLivePour && pouringMove?.fromIndex === idx}
             isPourSourceGhost={isPourSourceGhost}
-            isPourTarget={!livePour && pouringMove?.toIndex === idx}
+            isPourTarget={!hasLivePour && pouringMove?.toIndex === idx}
             pourDirection={pourDirection}
-            pourAmount={!livePour && pouringMove?.toIndex === idx ? (pouringMove.amount ?? 1) : 1}
-            animationKey={!livePour && pouringMove?.toIndex === idx ? (pouringMove.animationKey ?? 0) : 0}
-            pourColor={!livePour && pouringMove?.toIndex === idx ? pouringMove.color : null}
+            pourAmount={!hasLivePour && pouringMove?.toIndex === idx ? (pouringMove.amount ?? 1) : 1}
+            animationKey={!hasLivePour && pouringMove?.toIndex === idx ? (pouringMove.animationKey ?? 0) : 0}
+            pourColor={!hasLivePour && pouringMove?.toIndex === idx ? pouringMove.color : null}
             isInvalidTarget={invalidBottleIndex === idx}
             isHinted={hintRole !== null}
             hintRole={hintRole}
@@ -145,7 +156,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
         );
       })}
       <WaterPourOverlay
-        transfer={livePour}
+        transfers={livePours}
         boardRef={boardRef}
         showColorSymbols={showColorSymbols}
         gradientPrefix={gradientPrefix}

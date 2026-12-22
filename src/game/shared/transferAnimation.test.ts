@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   BALL_TRANSFER_MAX_DURATION_MS,
   BALL_TRANSFER_MIN_DURATION_MS,
+  buildWaterNeckFlowPath,
   buildWavyMeniscusPath,
   clamp01,
   computeBallTransferDistancePx,
@@ -11,12 +12,19 @@ import {
   computeBallTransferFrame,
   computeWaterPourDurationMs,
   computeWaterPourFrame,
+  computeWaterVictoryDelayMs,
   getVisibleBallsDuringTransfer,
   getVisibleBallsDuringTransfers,
+  getWaterBottleDisplayState,
   isValidRect2D,
   MAX_CONCURRENT_BALL_TRANSFERS,
+  MAX_CONCURRENT_WATER_POURS,
   resolveNextBallTransfers,
+  resolveNextWaterPours,
+  WATER_POUR_MAX_DURATION_MS,
+  WATER_POUR_MIN_DURATION_MS,
   type ActiveBallTransfer,
+  type ActiveWaterPourTransfer,
 } from './transferAnimation';
 
 const SOURCE_RECT = { left: 100, top: 80, width: 88, height: 174 };
@@ -276,6 +284,208 @@ test('resolveNextBallTransfers and getVisibleBallsDuringTransfers keep rapid con
   assert.equal(capped.length, MAX_CONCURRENT_BALL_TRANSFERS);
   assert.deepEqual(
     capped.map((t) => t.id),
+    [11, 12, 13],
+  );
+});
+
+test('Water Sort 3-unit and 4-unit victory delays finish full pour without premature 760ms cap', () => {
+  assert.equal(computeWaterPourDurationMs(1), WATER_POUR_MIN_DURATION_MS);
+  assert.equal(computeWaterPourDurationMs(2), 735);
+  assert.equal(computeWaterPourDurationMs(3), 830);
+  assert.equal(computeWaterPourDurationMs(4), WATER_POUR_MAX_DURATION_MS);
+
+  for (const amount of [1, 2, 3, 4]) {
+    const dur = computeWaterPourDurationMs(amount);
+    const delay = computeWaterVictoryDelayMs(dur, false);
+    assert.equal(delay, dur + 40);
+    assert.ok(delay > dur, `Victory delay ${delay} must exceed pour duration ${dur}`);
+    assert.equal(computeWaterVictoryDelayMs(dur, true), 20);
+  }
+
+  // Safely handles invalid or out-of-range duration inputs
+  assert.equal(computeWaterVictoryDelayMs(Number.NaN, false), WATER_POUR_MIN_DURATION_MS + 40);
+  assert.equal(computeWaterVictoryDelayMs(-100, false), WATER_POUR_MIN_DURATION_MS + 40);
+});
+
+test('Water Sort spout stays dynamically locked over destination opening across full tilt sweep', () => {
+  const spec = {
+    amount: 4,
+    capacity: 4,
+    sourceBeforeLayers: ['crimson', 'crimson', 'crimson', 'crimson'] as const as [
+      'crimson',
+      'crimson',
+      'crimson',
+      'crimson',
+    ],
+    sourceAfterLayers: [] as [],
+    destBeforeLayers: [] as [],
+    destAfterLayers: ['crimson', 'crimson', 'crimson', 'crimson'] as const as [
+      'crimson',
+      'crimson',
+      'crimson',
+      'crimson',
+    ],
+  };
+
+  for (const dst of [DEST_RECT, DEST_LEFT_RECT, ROW_TWO_FAR_RECT]) {
+    const direction = dst.left < SOURCE_RECT.left ? 'left' : 'right';
+    const sign = direction === 'right' ? 1 : -1;
+    const expectedSpoutX = dst.left + dst.width * 0.5 - sign * Math.max(3, dst.width * 0.04);
+
+    let prevSource: number = spec.sourceBeforeLayers.length;
+    let prevDest: number = spec.destBeforeLayers.length;
+    for (let i = 0; i <= 10; i += 1) {
+      const t = 0.25 + (0.74 - 0.25) * (i / 10);
+      const frame = computeWaterPourFrame(t, spec, SOURCE_RECT, dst);
+      assert.equal(frame.phase, 'pour');
+      assert.equal(frame.direction, direction);
+      assert.ok(
+        Math.abs(frame.spoutPoint.x - expectedSpoutX) < 0.05,
+        `Expected locked spout X=${expectedSpoutX.toFixed(2)}, got ${frame.spoutPoint.x.toFixed(2)} at t=${t}`,
+      );
+      assert.ok(frame.spoutPoint.y < frame.impactPoint.y);
+      assert.ok(
+        Math.abs(frame.impactPoint.x - (dst.left + dst.width * 0.5)) < 0.05,
+        'Impact point must stay aligned with destination center',
+      );
+      // Monotonic draining and filling continuity
+      assert.ok(frame.sourceLevelUnits <= prevSource + 1e-9);
+      assert.ok(frame.destLevelUnits >= prevDest - 1e-9);
+      prevSource = frame.sourceLevelUnits;
+      prevDest = frame.destLevelUnits;
+    }
+  }
+});
+
+test('Water Sort pour phase boundaries are strictly continuous at t = 0.25 and t = 0.74', () => {
+  const spec = {
+    amount: 3,
+    capacity: 4,
+    sourceBeforeLayers: ['amber', 'azure', 'azure', 'azure'] as const as [
+      'amber',
+      'azure',
+      'azure',
+      'azure',
+    ],
+    sourceAfterLayers: ['amber'] as const as ['amber'],
+    destBeforeLayers: ['azure'] as const as ['azure'],
+    destAfterLayers: ['azure', 'azure', 'azure', 'azure'] as const as [
+      'azure',
+      'azure',
+      'azure',
+      'azure',
+    ],
+  };
+  const eps = 1e-4;
+
+  for (const dst of [DEST_RECT, DEST_LEFT_RECT, ROW_TWO_FAR_RECT]) {
+    const beforePour = computeWaterPourFrame(0.25 - eps, spec, SOURCE_RECT, dst);
+    const afterPour = computeWaterPourFrame(0.25 + eps, spec, SOURCE_RECT, dst);
+    assert.equal(beforePour.phase, 'approach');
+    assert.equal(afterPour.phase, 'pour');
+    assert.ok(Math.abs(beforePour.bottleX - afterPour.bottleX) < 1.0);
+    assert.ok(Math.abs(beforePour.bottleY - afterPour.bottleY) < 1.0);
+    assert.ok(Math.abs(beforePour.angleDeg - afterPour.angleDeg) < 0.5);
+    assert.ok(Math.abs(beforePour.sourceLevelUnits - afterPour.sourceLevelUnits) < 0.01);
+    assert.ok(Math.abs(beforePour.destLevelUnits - afterPour.destLevelUnits) < 0.01);
+    assert.ok(Math.abs(beforePour.streamOpacity - afterPour.streamOpacity) < 0.02);
+    assert.ok(Math.abs(beforePour.rippleIntensity - afterPour.rippleIntensity) < 0.02);
+    assert.ok(Math.abs(beforePour.waveAmplitude - afterPour.waveAmplitude) < 0.05);
+
+    const beforeReturn = computeWaterPourFrame(0.74 - eps, spec, SOURCE_RECT, dst);
+    const afterReturn = computeWaterPourFrame(0.74 + eps, spec, SOURCE_RECT, dst);
+    assert.equal(beforeReturn.phase, 'pour');
+    assert.equal(afterReturn.phase, 'return');
+    assert.ok(Math.abs(beforeReturn.bottleX - afterReturn.bottleX) < 1.0);
+    assert.ok(Math.abs(beforeReturn.bottleY - afterReturn.bottleY) < 1.0);
+    assert.ok(Math.abs(beforeReturn.angleDeg - afterReturn.angleDeg) < 0.5);
+    assert.ok(Math.abs(beforeReturn.sourceLevelUnits - afterReturn.sourceLevelUnits) < 0.01);
+    assert.ok(Math.abs(beforeReturn.destLevelUnits - afterReturn.destLevelUnits) < 0.01);
+    assert.ok(Math.abs(beforeReturn.streamOpacity - afterReturn.streamOpacity) < 0.02);
+    assert.ok(Math.abs(beforeReturn.rippleIntensity - afterReturn.rippleIntensity) < 0.02);
+    assert.ok(Math.abs(beforeReturn.waveAmplitude - afterReturn.waveAmplitude) < 0.05);
+  }
+});
+
+test('buildWaterNeckFlowPath generates mirrored angle- and level-aware SVG paths', () => {
+  const rightFull = buildWaterNeckFlowPath('right', 54, 4, 4);
+  const rightLowSteep = buildWaterNeckFlowPath('right', 69, 1, 4);
+  const leftFull = buildWaterNeckFlowPath('left', -54, 4, 4);
+  const leftLowSteep = buildWaterNeckFlowPath('left', -69, 1, 4);
+
+  for (const path of [rightFull, rightLowSteep, leftFull, leftLowSteep]) {
+    assert.ok(path.startsWith('M '));
+    assert.ok(path.includes(' Q '));
+    assert.ok(path.endsWith(' Z'));
+    assert.ok(!path.includes('NaN'), `Path must not contain NaN: ${path}`);
+  }
+  assert.notEqual(rightFull, rightLowSteep);
+  assert.notEqual(rightFull, leftFull);
+  assert.notEqual(leftFull, leftLowSteep);
+});
+
+test('resolveNextWaterPours and getWaterBottleDisplayState preserve disjoint pours and avoid duplicates', () => {
+  const makePour = (
+    id: number,
+    fromIndex: number,
+    toIndex: number,
+  ): ActiveWaterPourTransfer => ({
+    id,
+    fromIndex,
+    toIndex,
+    color: 'azure',
+    amount: 1,
+    capacity: 4,
+    sourceBeforeLayers: ['amber', 'azure'],
+    sourceAfterLayers: ['amber'],
+    destBeforeLayers: ['emerald'],
+    destAfterLayers: ['emerald', 'azure'],
+    durationMs: WATER_POUR_MIN_DURATION_MS,
+  });
+
+  // Disjoint rapid pours coexist smoothly
+  const p1 = makePour(1, 0, 1);
+  const p2 = makePour(2, 2, 3);
+  const disjoint = resolveNextWaterPours([p1], p2);
+  assert.deepEqual(
+    disjoint.map((p) => p.id),
+    [1, 2],
+  );
+
+  // Ghost and destination masking work accurately across concurrent pours
+  assert.deepEqual(getWaterBottleDisplayState(['amber'], 0, disjoint), {
+    isSourceGhost: true,
+    displayedLayers: ['amber'],
+  });
+  assert.deepEqual(getWaterBottleDisplayState(['emerald', 'azure'], 1, disjoint), {
+    isSourceGhost: false,
+    displayedLayers: ['emerald'],
+  });
+  assert.deepEqual(getWaterBottleDisplayState(['crimson'], 4, disjoint), {
+    isSourceGhost: false,
+    displayedLayers: ['crimson'],
+  });
+
+  // Overlapping bottle (source OR dest) drops the older pour to avoid conflicting overlays
+  const overlapDest = makePour(3, 4, 1);
+  assert.deepEqual(
+    resolveNextWaterPours(disjoint, overlapDest).map((p) => p.id),
+    [2, 3],
+  );
+  const overlapChain = makePour(4, 3, 5);
+  assert.deepEqual(
+    resolveNextWaterPours(disjoint, overlapChain).map((p) => p.id),
+    [1, 4],
+  );
+
+  // Concurrency stays bounded at MAX_CONCURRENT_WATER_POURS
+  const capped = resolveNextWaterPours(
+    [makePour(10, 0, 1), makePour(11, 2, 3), makePour(12, 4, 5)],
+    makePour(13, 6, 7),
+  );
+  assert.equal(capped.length, MAX_CONCURRENT_WATER_POURS);
+  assert.deepEqual(
+    capped.map((p) => p.id),
     [11, 12, 13],
   );
 });

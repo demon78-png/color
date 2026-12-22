@@ -1,9 +1,11 @@
 import React, { useId, useLayoutEffect, useRef } from 'react';
 import {
+  buildWaterNeckFlowPath,
   buildWavyMeniscusPath,
   clamp01,
   computeWaterPourFrame,
   getWaterSurfaceSvgY,
+  isValidRect2D,
   lerp,
   WATER_BOTTLE_SVG,
   type ActiveWaterPourTransfer,
@@ -12,7 +14,16 @@ import {
 import { PUZZLE_PALETTE } from '../../types/game';
 
 interface WaterPourOverlayProps {
-  transfer: ActiveWaterPourTransfer | null;
+  transfer?: ActiveWaterPourTransfer | null;
+  transfers?: readonly ActiveWaterPourTransfer[];
+  boardRef: React.RefObject<HTMLDivElement | null>;
+  showColorSymbols: boolean;
+  gradientPrefix?: string;
+  onComplete: (transferId: number) => void;
+}
+
+interface WaterPourItemProps {
+  transfer: ActiveWaterPourTransfer;
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
   gradientPrefix?: string;
@@ -48,20 +59,54 @@ function computeRotatedBoundsY(angleRad: number): { minY: number; maxY: number }
   return { minY, maxY };
 }
 
-function getRelativeSvgRect(boardEl: HTMLElement, index: number): Rect2D | null {
-  const svgEl = boardEl.querySelector<SVGSVGElement>(`[data-container-index="${index}"] svg`);
-  if (!svgEl) return null;
-  const boardRect = boardEl.getBoundingClientRect();
-  const rect = svgEl.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0 || boardRect.width <= 0 || boardRect.height <= 0) {
+interface MeasuredPourGeometry {
+  boardRect: Rect2D;
+  sourceRect: Rect2D;
+  destRect: Rect2D;
+}
+
+function measurePourGeometry(
+  boardEl: HTMLElement,
+  fromIndex: number,
+  toIndex: number,
+): MeasuredPourGeometry | null {
+  const sourceSvg = boardEl.querySelector<SVGSVGElement>(
+    `[data-container-index="${fromIndex}"] svg`,
+  );
+  const destSvg = boardEl.querySelector<SVGSVGElement>(
+    `[data-container-index="${toIndex}"] svg`,
+  );
+  if (!sourceSvg || !destSvg) return null;
+
+  const boardDom = boardEl.getBoundingClientRect();
+  const sourceDom = sourceSvg.getBoundingClientRect();
+  const destDom = destSvg.getBoundingClientRect();
+  const boardRect: Rect2D = {
+    left: boardDom.left,
+    top: boardDom.top,
+    width: boardDom.width,
+    height: boardDom.height,
+  };
+  const sourceRect: Rect2D = {
+    left: sourceDom.left - boardDom.left,
+    top: sourceDom.top - boardDom.top,
+    width: sourceDom.width,
+    height: sourceDom.height,
+  };
+  const destRect: Rect2D = {
+    left: destDom.left - boardDom.left,
+    top: destDom.top - boardDom.top,
+    width: destDom.width,
+    height: destDom.height,
+  };
+  if (
+    !isValidRect2D(boardRect) ||
+    !isValidRect2D(sourceRect) ||
+    !isValidRect2D(destRect)
+  ) {
     return null;
   }
-  return {
-    left: rect.left - boardRect.left,
-    top: rect.top - boardRect.top,
-    width: rect.width,
-    height: rect.height,
-  };
+  return { boardRect, sourceRect, destRect };
 }
 
 function buildStreamRibbonPath(
@@ -83,7 +128,6 @@ function buildStreamRibbonPath(
   const halfBottom = Math.max(1.2, bottomWidth * 0.5);
 
   const dirSign = dx >= 0 ? 1 : -1;
-  // Slight perpendicular offset at spout and horizontal flat spread entering liquid surface
   const p0Lx = spoutX - dirSign * halfTop * 0.65;
   const p0Ly = spoutY + halfTop * 0.55;
   const p0Rx = spoutX + dirSign * halfTop * 0.72;
@@ -109,11 +153,7 @@ function buildStreamRibbonPath(
   return { ribbon, highlight };
 }
 
-/**
- * High-precision 60fps SVG overlay for Water Sort liquid pouring.
- * Runs exclusively via requestAnimationFrame mutating DOM refs directly (zero React re-renders per frame).
- */
-export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
+const WaterPourItem: React.FC<WaterPourItemProps> = ({
   transfer,
   boardRef,
   showColorSymbols,
@@ -136,6 +176,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
 
   const destSvgRef = useRef<SVGSVGElement>(null);
   const destFillRectRef = useRef<SVGRectElement>(null);
+  const destFillSymbolRefs = useRef<(SVGTextElement | null)[]>([]);
   const destMeniscusFillRef = useRef<SVGPathElement>(null);
   const destMeniscusEdgeRef = useRef<SVGPathElement>(null);
   const destRippleRef = useRef<SVGEllipseElement>(null);
@@ -147,12 +188,17 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
   const sourceMeniscusFillRef = useRef<SVGPathElement>(null);
   const sourceMeniscusEdgeRef = useRef<SVGPathElement>(null);
   const sourceTopLayerRef = useRef<SVGRectElement>(null);
+  const sourceTopSymbolRef = useRef<SVGTextElement | null>(null);
   const sourceLowerLayerRefs = useRef<(SVGRectElement | null)[]>([]);
   const sourceLowerLineRefs = useRef<(SVGLineElement | null)[]>([]);
   const sourceSymbolRefs = useRef<(SVGTextElement | null)[]>([]);
 
+  const risingSlotCount = Math.max(
+    0,
+    transfer.destAfterLayers.length - transfer.destBeforeLayers.length,
+  );
+
   useLayoutEffect(() => {
-    if (!transfer) return;
     const boardEl = boardRef.current;
     const rootEl = rootRef.current;
     if (!boardEl || !rootEl) {
@@ -160,54 +206,78 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
       return;
     }
 
-    const sourceRect = getRelativeSvgRect(boardEl, transfer.fromIndex);
-    const destRect = getRelativeSvgRect(boardEl, transfer.toIndex);
-    if (!sourceRect || !destRect) {
+    const initialGeometry = measurePourGeometry(
+      boardEl,
+      transfer.fromIndex,
+      transfer.toIndex,
+    );
+    if (!initialGeometry) {
       onCompleteRef.current(transfer.id);
       return;
     }
+    let geometry: MeasuredPourGeometry = initialGeometry;
 
-    const boardRect = boardEl.getBoundingClientRect();
-    if (streamSvgRef.current) {
-      streamSvgRef.current.setAttribute('width', `${Math.ceil(boardRect.width)}`);
-      streamSvgRef.current.setAttribute('height', `${Math.ceil(boardRect.height)}`);
-      streamSvgRef.current.setAttribute(
-        'viewBox',
-        `0 0 ${Math.max(1, boardRect.width)} ${Math.max(1, boardRect.height)}`,
-      );
-    }
+    const syncStaticDimensions = (geo: MeasuredPourGeometry) => {
+      if (streamSvgRef.current) {
+        streamSvgRef.current.setAttribute('width', `${Math.ceil(geo.boardRect.width)}`);
+        streamSvgRef.current.setAttribute('height', `${Math.ceil(geo.boardRect.height)}`);
+        streamSvgRef.current.setAttribute(
+          'viewBox',
+          `0 0 ${Math.max(1, geo.boardRect.width)} ${Math.max(1, geo.boardRect.height)}`,
+        );
+      }
 
-    if (destSvgRef.current) {
-      destSvgRef.current.style.left = `${destRect.left}px`;
-      destSvgRef.current.style.top = `${destRect.top}px`;
-      destSvgRef.current.style.width = `${destRect.width}px`;
-      destSvgRef.current.style.height = `${destRect.height}px`;
-    }
+      if (destSvgRef.current) {
+        destSvgRef.current.style.left = `${geo.destRect.left}px`;
+        destSvgRef.current.style.top = `${geo.destRect.top}px`;
+        destSvgRef.current.style.width = `${geo.destRect.width}px`;
+        destSvgRef.current.style.height = `${geo.destRect.height}px`;
+      }
 
-    if (sourceWrapRef.current) {
-      sourceWrapRef.current.style.left = `${sourceRect.left}px`;
-      sourceWrapRef.current.style.top = `${sourceRect.top}px`;
-      sourceWrapRef.current.style.width = `${sourceRect.width}px`;
-      sourceWrapRef.current.style.height = `${sourceRect.height}px`;
-      sourceWrapRef.current.style.transformOrigin = `${(WATER_BOTTLE_SVG.pivotX / WATER_BOTTLE_SVG.viewBoxWidth) * 100}% ${(WATER_BOTTLE_SVG.pivotY / WATER_BOTTLE_SVG.viewBoxHeight) * 100}%`;
-    }
+      if (sourceWrapRef.current) {
+        sourceWrapRef.current.style.left = `${geo.sourceRect.left}px`;
+        sourceWrapRef.current.style.top = `${geo.sourceRect.top}px`;
+        sourceWrapRef.current.style.width = `${geo.sourceRect.width}px`;
+        sourceWrapRef.current.style.height = `${geo.sourceRect.height}px`;
+        sourceWrapRef.current.style.transformOrigin = `${(WATER_BOTTLE_SVG.pivotX / WATER_BOTTLE_SVG.viewBoxWidth) * 100}% ${(WATER_BOTTLE_SVG.pivotY / WATER_BOTTLE_SVG.viewBoxHeight) * 100}%`;
+      }
+    };
+
+    syncStaticDimensions(geometry);
 
     const activeId = transfer.id;
     const lowerCount = transfer.sourceAfterLayers.length;
     const destBeforeCount = transfer.destBeforeLayers.length;
     const destBeforeSurfaceY = getWaterSurfaceSvgY(destBeforeCount, transfer.capacity);
-    const layerHeightNormal = (WATER_BOTTLE_SVG.innerBottom - WATER_BOTTLE_SVG.innerTop) / Math.max(1, transfer.capacity);
+    const layerHeightNormal =
+      (WATER_BOTTLE_SVG.innerBottom - WATER_BOTTLE_SVG.innerTop) / Math.max(1, transfer.capacity);
 
     let rafId = 0;
     let cancelled = false;
+    let geometryDirty = false;
     const startTime = performance.now();
 
-    const applyFrame = (rawT: number) => {
+    const markGeometryDirty = () => {
+      geometryDirty = true;
+    };
+
+    window.addEventListener('resize', markGeometryDirty, { passive: true });
+    window.addEventListener('orientationchange', markGeometryDirty, { passive: true });
+    window.addEventListener('scroll', markGeometryDirty, { passive: true, capture: true });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(markGeometryDirty);
+      resizeObserver.observe(boardEl);
+    }
+
+    const applyFrame = (rawT: number, geo: MeasuredPourGeometry) => {
+      const { sourceRect, destRect } = geo;
       const frame = computeWaterPourFrame(rawT, transfer, sourceRect, destRect);
       const dx = frame.bottleX - sourceRect.left;
       const dy = frame.bottleY - sourceRect.top;
 
-      // 1. Move & tilt travelling source bottle
+      // 1. Move & tilt travelling source bottle (transform-only, zero layout thrash)
       if (sourceWrapRef.current) {
         sourceWrapRef.current.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${frame.angleDeg.toFixed(2)}deg)`;
       }
@@ -218,10 +288,10 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
       const gravBounds = computeRotatedBoundsY(angleRad);
       const normalRangeBottom = WATER_BOTTLE_SVG.innerBottom;
       const normalRangeTop = WATER_BOTTLE_SVG.innerTop;
-      const effectiveBottom = lerp(normalRangeBottom, gravBounds.maxY - 5, tiltBlend);
-      const effectiveTop = lerp(normalRangeTop, gravBounds.minY + 12, tiltBlend);
+      const effectiveBottom = lerp(normalRangeBottom, gravBounds.maxY - 4, tiltBlend);
+      const effectiveTop = lerp(normalRangeTop, gravBounds.minY + 10, tiltBlend);
       const effLayerHeight = Math.max(
-        6,
+        8,
         (effectiveBottom - effectiveTop) / Math.max(1, transfer.capacity),
       );
       const sourceSurfaceY = effectiveBottom - Math.max(0, frame.sourceLevelUnits) * effLayerHeight;
@@ -239,27 +309,34 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         const rectEl = sourceLowerLayerRefs.current[i];
         if (rectEl) {
           rectEl.setAttribute('y', yTop.toFixed(1));
-          rectEl.setAttribute('height', (i === 0 ? effLayerHeight + 60 : effLayerHeight + 1.2).toFixed(1));
+          rectEl.setAttribute(
+            'height',
+            (i === 0 ? effLayerHeight + 60 : effLayerHeight + 1.2).toFixed(1),
+          );
         }
         const lineEl = sourceLowerLineRefs.current[i];
         if (lineEl) {
           lineEl.setAttribute('y1', yTop.toFixed(1));
           lineEl.setAttribute('y2', yTop.toFixed(1));
-          lineEl.setAttribute('opacity', i === lowerCount - 1 && frame.sourceLevelUnits <= lowerCount + 0.02 ? '0' : '1');
+          lineEl.setAttribute(
+            'opacity',
+            i === lowerCount - 1 && frame.sourceLevelUnits <= lowerCount + 0.02 ? '0' : '1',
+          );
         }
         const symEl = sourceSymbolRefs.current[i];
         if (symEl) {
-          symEl.setAttribute('y', (yTop + effLayerHeight * 0.62).toFixed(1));
+          symEl.setAttribute('y', (yTop + effLayerHeight * 0.64).toFixed(1));
         }
       }
 
-      // Draw top draining pour layer
+      // Draw top draining pour layer + its upright colorblind symbol
       const pouringRemaining = Math.max(0, frame.sourceLevelUnits - lowerCount);
+      const topLayerBottom = effectiveBottom - lowerCount * effLayerHeight;
+      const topLayerHeight = pouringRemaining * effLayerHeight;
+      const topLayerY = topLayerBottom - topLayerHeight;
+
       if (sourceTopLayerRef.current) {
         if (pouringRemaining > 0.01) {
-          const topLayerBottom = effectiveBottom - lowerCount * effLayerHeight;
-          const topLayerHeight = pouringRemaining * effLayerHeight;
-          const topLayerY = topLayerBottom - topLayerHeight;
           sourceTopLayerRef.current.setAttribute('y', topLayerY.toFixed(1));
           sourceTopLayerRef.current.setAttribute('height', (topLayerHeight + 1.4).toFixed(1));
           sourceTopLayerRef.current.setAttribute('opacity', '1');
@@ -268,11 +345,29 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         }
       }
 
+      if (sourceTopSymbolRef.current) {
+        if (pouringRemaining > 0.16) {
+          const symOpacity = clamp01((pouringRemaining - 0.16) / 0.28);
+          const symY = topLayerY + Math.max(10, topLayerHeight * 0.64);
+          sourceTopSymbolRef.current.setAttribute('y', symY.toFixed(1));
+          sourceTopSymbolRef.current.setAttribute('opacity', symOpacity.toFixed(3));
+        } else {
+          sourceTopSymbolRef.current.setAttribute('opacity', '0');
+        }
+      }
+
       // Source wavy liquid meniscus surface
       const sourceHasLiquid = frame.sourceLevelUnits > 0.05;
       if (sourceMeniscusFillRef.current && sourceMeniscusEdgeRef.current) {
         if (sourceHasLiquid) {
-          const sWave = buildWavyMeniscusPath(-32, 128, sourceSurfaceY, frame.waveAmplitude * 0.72, frame.wavePhase + 0.9, 8);
+          const sWave = buildWavyMeniscusPath(
+            -32,
+            128,
+            sourceSurfaceY,
+            frame.waveAmplitude * 0.72,
+            frame.wavePhase + 0.9,
+            8,
+          );
           sourceMeniscusFillRef.current.setAttribute(
             'd',
             `${sWave} L 128 ${(sourceSurfaceY + 8).toFixed(1)} L -32 ${(sourceSurfaceY + 8).toFixed(1)} Z`,
@@ -286,15 +381,20 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         }
       }
 
-      // Inner neck flow tongue connecting the pouring top liquid seamlessly to the tilted glass lip
+      // Parametric inner neck flow tongue connecting pouring top liquid to the tilted glass lip
       if (sourceNeckFlowRef.current) {
         if (frame.streamActive && frame.streamOpacity > 0.04) {
-          const neckD =
-            frame.direction === 'right'
-              ? 'M 42 54 Q 58 46 65 26 L 69 27 Q 65 56 54 68 Z'
-              : 'M 54 54 Q 38 46 31 26 L 27 27 Q 31 56 42 68 Z';
+          const neckD = buildWaterNeckFlowPath(
+            frame.direction,
+            frame.angleDeg,
+            frame.sourceLevelUnits,
+            transfer.capacity,
+          );
           sourceNeckFlowRef.current.setAttribute('d', neckD);
-          sourceNeckFlowRef.current.setAttribute('opacity', Math.min(1, frame.streamOpacity * 1.05).toFixed(3));
+          sourceNeckFlowRef.current.setAttribute(
+            'opacity',
+            Math.min(1, frame.streamOpacity * 1.05).toFixed(3),
+          );
         } else {
           sourceNeckFlowRef.current.setAttribute('opacity', '0');
         }
@@ -302,7 +402,10 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
 
       // 3. Continuous curved liquid stream between tilted source mouth and rising destination surface
       if (streamGroupRef.current) {
-        streamGroupRef.current.setAttribute('data-stream-active', frame.streamActive ? 'true' : 'false');
+        streamGroupRef.current.setAttribute(
+          'data-stream-active',
+          frame.streamActive ? 'true' : 'false',
+        );
         streamGroupRef.current.setAttribute('opacity', frame.streamOpacity.toFixed(3));
       }
 
@@ -322,7 +425,10 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         }
         if (streamHighlightRef.current) {
           streamHighlightRef.current.setAttribute('d', highlight);
-          streamHighlightRef.current.setAttribute('stroke-width', Math.max(1.2, frame.streamThickness * 0.28).toFixed(2));
+          streamHighlightRef.current.setAttribute(
+            'stroke-width',
+            Math.max(1.2, frame.streamThickness * 0.28).toFixed(2),
+          );
         }
         if (spoutBeadRef.current) {
           spoutBeadRef.current.setAttribute('cx', frame.spoutPoint.x.toFixed(1));
@@ -331,7 +437,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
           spoutBeadRef.current.setAttribute('ry', (frame.streamThickness * 0.48).toFixed(1));
         }
 
-        // Subtle impact droplets (kept refined, not noisy particles)
+        // Subtle impact droplets (refined, lightweight SVG circles)
         const dPhase = (rawT * 7.5) % 1;
         const dropConfigs: Array<[SVGCircleElement | null, number, number, number]> = [
           [splashDrop1Ref.current, -10.5, 11, 2.0],
@@ -347,17 +453,20 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
           el.setAttribute('cx', dropX.toFixed(1));
           el.setAttribute('cy', dropY.toFixed(1));
           el.setAttribute('r', (radius * (0.65 + (1 - localP) * 0.35)).toFixed(2));
-          el.setAttribute('opacity', (Math.sin(localP * Math.PI) * 0.72 * frame.streamOpacity).toFixed(3));
+          el.setAttribute(
+            'opacity',
+            (Math.sin(localP * Math.PI) * 0.72 * frame.streamOpacity).toFixed(3),
+          );
         }
       }
 
-      // 4. Destination bottle progressive fill + wavy meniscus + splash ripple
+      // 4. Destination bottle progressive fill + colorblind symbols + wavy meniscus + splash ripple
       const risingUnits = Math.max(0, frame.destLevelUnits - destBeforeCount);
       const destCurrentSurfaceY = Math.max(
         WATER_BOTTLE_SVG.innerTop - 4,
         destBeforeSurfaceY - risingUnits * layerHeightNormal,
       );
-      const fillBottomY = destBeforeCount === 0 ? 176 : destBeforeSurfaceY + 1.5;
+      const fillBottomY = destBeforeCount === 0 ? 176 : destBeforeSurfaceY + 6.5;
       const fillHeight = Math.max(0, fillBottomY - destCurrentSurfaceY);
 
       if (destFillRectRef.current) {
@@ -366,9 +475,30 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         destFillRectRef.current.setAttribute('opacity', risingUnits > 0.008 ? '1' : '0');
       }
 
+      // Reveal destination colorblind symbols cleanly at exact resting slot centers as liquid rises
+      for (let i = 0; i < risingSlotCount; i += 1) {
+        const symEl = destFillSymbolRefs.current[i];
+        if (!symEl) continue;
+        const unitProgress = risingUnits - i;
+        if (unitProgress > 0.25) {
+          const slotTop = WATER_BOTTLE_SVG.innerBottom - (destBeforeCount + i + 1) * layerHeightNormal;
+          symEl.setAttribute('y', (slotTop + layerHeightNormal * 0.64).toFixed(1));
+          symEl.setAttribute('opacity', clamp01((unitProgress - 0.25) / 0.32).toFixed(3));
+        } else {
+          symEl.setAttribute('opacity', '0');
+        }
+      }
+
       if (destMeniscusFillRef.current && destMeniscusEdgeRef.current) {
         if (risingUnits > 0.008 || frame.rippleIntensity > 0.05) {
-          const dWave = buildWavyMeniscusPath(18, 78, destCurrentSurfaceY, frame.waveAmplitude, frame.wavePhase, 6);
+          const dWave = buildWavyMeniscusPath(
+            18,
+            78,
+            destCurrentSurfaceY,
+            frame.waveAmplitude,
+            frame.wavePhase,
+            6,
+          );
           destMeniscusFillRef.current.setAttribute(
             'd',
             `${dWave} L 78 ${(destCurrentSurfaceY + 7).toFixed(1)} L 18 ${(destCurrentSurfaceY + 7).toFixed(1)} Z`,
@@ -407,13 +537,24 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
     };
 
     // Draw initial frame synchronously before first paint
-    applyFrame(0);
+    applyFrame(0, geometry);
 
     const tick = (now: number) => {
       if (cancelled) return;
+      if (geometryDirty) {
+        geometryDirty = false;
+        const refreshed = measurePourGeometry(boardEl, transfer.fromIndex, transfer.toIndex);
+        if (!refreshed) {
+          onCompleteRef.current(activeId);
+          return;
+        }
+        geometry = refreshed;
+        syncStaticDimensions(geometry);
+      }
+
       const elapsed = now - startTime;
       const rawT = clamp01(elapsed / Math.max(1, transfer.durationMs));
-      applyFrame(rawT);
+      applyFrame(rawT, geometry);
 
       if (rawT < 1) {
         rafId = window.requestAnimationFrame(tick);
@@ -426,20 +567,27 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
 
     return () => {
       cancelled = true;
+      window.removeEventListener('resize', markGeometryDirty);
+      window.removeEventListener('orientationchange', markGeometryDirty);
+      window.removeEventListener('scroll', markGeometryDirty, true);
+      resizeObserver?.disconnect();
       if (rafId) {
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [transfer, boardRef]);
-
-  if (!transfer) return null;
+  }, [transfer, boardRef, risingSlotCount]);
 
   const pourSwatch = PUZZLE_PALETTE[transfer.color];
   const streamGradId = `ws-stream-${overlayUid}`;
   const srcClipId = `ws-src-clip-${overlayUid}`;
   const dstClipId = `ws-dst-clip-${overlayUid}`;
+  const sharedPourGradId = gradientPrefix
+    ? `${gradientPrefix}-liq-${transfer.color}`
+    : `ws-src-pour-${overlayUid}`;
   const glassWallId = gradientPrefix ? `${gradientPrefix}-glass-wall` : `ws-ovr-wall-${overlayUid}`;
-  const glassShineId = gradientPrefix ? `${gradientPrefix}-glass-shine` : `ws-ovr-shine-${overlayUid}`;
+  const glassShineId = gradientPrefix
+    ? `${gradientPrefix}-glass-shine`
+    : `ws-ovr-shine-${overlayUid}`;
 
   return (
     <div
@@ -449,7 +597,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
       data-testid="water-pour-overlay"
       data-transfer-id={transfer.id}
     >
-      {/* 1. Destination progressive rising liquid + wavy meniscus + splash ripples */}
+      {/* 1. Destination progressive rising liquid + colorblind symbols + wavy meniscus + splash ripples */}
       <svg
         ref={destSvgRef}
         viewBox="0 0 96 190"
@@ -459,12 +607,14 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
           <clipPath id={dstClipId}>
             <path d={BOTTLE_CONTOUR_PATH} />
           </clipPath>
-          <linearGradient id={`ws-dst-liq-${overlayUid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor={pourSwatch.dark} />
-            <stop offset="30%" stopColor={pourSwatch.base} />
-            <stop offset="68%" stopColor={pourSwatch.light} stopOpacity="0.94" />
-            <stop offset="100%" stopColor={pourSwatch.base} />
-          </linearGradient>
+          {!gradientPrefix && (
+            <linearGradient id={`ws-dst-liq-${overlayUid}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={pourSwatch.dark} />
+              <stop offset="30%" stopColor={pourSwatch.base} />
+              <stop offset="68%" stopColor={pourSwatch.light} stopOpacity="0.94" />
+              <stop offset="100%" stopColor={pourSwatch.base} />
+            </linearGradient>
+          )}
         </defs>
         <g clipPath={`url(#${dstClipId})`}>
           <rect
@@ -473,9 +623,31 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
             y="166"
             width="64"
             height="0"
-            fill={`url(#ws-dst-liq-${overlayUid})`}
+            fill={gradientPrefix ? `url(#${sharedPourGradId})` : `url(#ws-dst-liq-${overlayUid})`}
             opacity="0"
           />
+          {showColorSymbols &&
+            Array.from({ length: risingSlotCount }, (_, idx) => (
+              <text
+                key={`dst-sym-${idx}`}
+                ref={(el) => {
+                  destFillSymbolRefs.current[idx] = el;
+                }}
+                x="48"
+                y="148"
+                textAnchor="middle"
+                fontSize="12"
+                fontWeight="700"
+                fill="#ffffff"
+                stroke="rgba(8,12,30,0.65)"
+                strokeWidth="2.5"
+                paintOrder="stroke"
+                opacity="0"
+                data-pour-symbol="dest"
+              >
+                {pourSwatch.symbol}
+              </text>
+            ))}
           <path
             ref={destMeniscusFillRef}
             d=""
@@ -568,15 +740,12 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         </g>
       </svg>
 
-      {/* 3. Travelling tilted draining source bottle */}
+      {/* 3. Travelling tilted draining source bottle (lightweight silhouette shadow instead of CSS drop-shadow filter) */}
       <div
         ref={sourceWrapRef}
         className="pointer-events-none absolute will-change-transform"
       >
-        <svg
-          viewBox="0 0 96 190"
-          className="w-full h-full overflow-visible drop-shadow-[0_18px_28px_rgba(3,7,24,0.62)]"
-        >
+        <svg viewBox="0 0 96 190" className="w-full h-full overflow-visible">
           <defs>
             <clipPath id={srcClipId}>
               <path d={BOTTLE_CONTOUR_PATH} />
@@ -594,15 +763,22 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
                   <stop offset="50%" stopColor="rgba(255,255,255,0.12)" />
                   <stop offset="100%" stopColor="rgba(255,255,255,0.28)" />
                 </linearGradient>
+                <linearGradient id={`ws-src-pour-${overlayUid}`} x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor={pourSwatch.dark} />
+                  <stop offset="32%" stopColor={pourSwatch.base} />
+                  <stop offset="68%" stopColor={pourSwatch.light} stopOpacity="0.92" />
+                  <stop offset="100%" stopColor={pourSwatch.base} />
+                </linearGradient>
               </>
             )}
-            <linearGradient id={`ws-src-pour-${overlayUid}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor={pourSwatch.dark} />
-              <stop offset="32%" stopColor={pourSwatch.base} />
-              <stop offset="68%" stopColor={pourSwatch.light} stopOpacity="0.92" />
-              <stop offset="100%" stopColor={pourSwatch.base} />
-            </linearGradient>
           </defs>
+
+          {/* Lightweight baked-in silhouette depth (replaces expensive animated SVG filter) */}
+          <path
+            d={BOTTLE_CONTOUR_PATH}
+            transform="translate(0 7)"
+            fill="rgba(3, 7, 24, 0.34)"
+          />
 
           {/* Bottle interior glass tint */}
           <path d={BOTTLE_CONTOUR_PATH} fill="rgba(12, 18, 44, 0.52)" />
@@ -652,6 +828,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
                         stroke="rgba(8,12,30,0.65)"
                         strokeWidth="2.5"
                         paintOrder="stroke"
+                        data-pour-symbol="source-lower"
                       >
                         {swatch.symbol}
                       </text>
@@ -667,8 +844,25 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
                 y="80"
                 width="192"
                 height="40"
-                fill={`url(#ws-src-pour-${overlayUid})`}
+                fill={`url(#${sharedPourGradId})`}
               />
+              {showColorSymbols && (
+                <text
+                  ref={sourceTopSymbolRef}
+                  x="48"
+                  y="104"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="700"
+                  fill="#ffffff"
+                  stroke="rgba(8,12,30,0.65)"
+                  strokeWidth="2.5"
+                  paintOrder="stroke"
+                  data-pour-symbol="source-top"
+                >
+                  {pourSwatch.symbol}
+                </text>
+              )}
 
               {/* Wavy gravity-level meniscus on source surface */}
               <path
@@ -687,11 +881,11 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
                 opacity="0.88"
               />
             </g>
-            {/* Inner neck liquid ribbon feeding the tilted lip during active pouring */}
+            {/* Parametric inner neck liquid ribbon feeding the tilted lip during active pouring */}
             <path
               ref={sourceNeckFlowRef}
               d=""
-              fill={`url(#ws-src-pour-${overlayUid})`}
+              fill={`url(#${sharedPourGradId})`}
               opacity="0"
             />
           </g>
@@ -734,5 +928,42 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
         </svg>
       </div>
     </div>
+  );
+};
+
+/**
+ * High-precision 60fps SVG overlay for Water Sort liquid pouring.
+ * Runs exclusively via requestAnimationFrame mutating DOM refs directly (zero React re-renders per frame).
+ * Supports concurrent disjoint pours smoothly with safe responsive re-measurement and cleanup.
+ */
+export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
+  transfer = null,
+  transfers,
+  boardRef,
+  showColorSymbols,
+  gradientPrefix,
+  onComplete,
+}) => {
+  const activeList = transfers && transfers.length > 0
+    ? transfers
+    : transfer
+      ? [transfer]
+      : [];
+
+  if (activeList.length === 0) return null;
+
+  return (
+    <>
+      {activeList.map((item) => (
+        <WaterPourItem
+          key={item.id}
+          transfer={item}
+          boardRef={boardRef}
+          showColorSymbols={showColorSymbols}
+          gradientPrefix={gradientPrefix}
+          onComplete={onComplete}
+        />
+      ))}
+    </>
   );
 };
