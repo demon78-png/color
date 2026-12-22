@@ -77,9 +77,61 @@ export function computeWaterPourDurationMs(amount: number): number {
   return 640 + (safeAmount - 1) * 95;
 }
 
-export function computeBallTransferDurationMs(horizontalDistancePx: number): number {
-  const dist = Math.max(0, horizontalDistancePx);
-  return Math.round(Math.min(620, Math.max(460, 440 + dist * 0.24)));
+export const BALL_TRANSFER_MIN_DURATION_MS = 460;
+export const BALL_TRANSFER_MAX_DURATION_MS = 620;
+export const MAX_CONCURRENT_BALL_TRANSFERS = 3;
+
+export function isValidRect2D(rect: Rect2D | null | undefined): rect is Rect2D {
+  return Boolean(
+    rect &&
+      Number.isFinite(rect.left) &&
+      Number.isFinite(rect.top) &&
+      Number.isFinite(rect.width) &&
+      Number.isFinite(rect.height) &&
+      rect.width > 0 &&
+      rect.height > 0,
+  );
+}
+
+/**
+ * Computes Euclidean pixel distance between the centers of two tube DOM rectangles.
+ * Supports single-row, compact, mobile, and wrapped multi-row layouts safely.
+ */
+export function computeBallTransferDistancePx(
+  sourceRect: Rect2D | null | undefined,
+  destRect: Rect2D | null | undefined,
+): number {
+  if (!isValidRect2D(sourceRect) || !isValidRect2D(destRect)) {
+    return 0;
+  }
+  const sourceCenterX = sourceRect.left + sourceRect.width * 0.5;
+  const sourceCenterY = sourceRect.top + sourceRect.height * 0.5;
+  const destCenterX = destRect.left + destRect.width * 0.5;
+  const destCenterY = destRect.top + destRect.height * 0.5;
+  const dist = Math.hypot(destCenterX - sourceCenterX, destCenterY - sourceCenterY);
+  return Number.isFinite(dist) ? Math.max(0, dist) : 0;
+}
+
+export function computeBallTransferDurationMs(distancePx: number): number {
+  const safeDist = Number.isFinite(distancePx) ? Math.max(0, distancePx) : 0;
+  return Math.round(
+    Math.min(
+      BALL_TRANSFER_MAX_DURATION_MS,
+      Math.max(BALL_TRANSFER_MIN_DURATION_MS, 440 + safeDist * 0.24),
+    ),
+  );
+}
+
+/**
+ * Computes Ball Sort travel duration from measured source and destination DOM rectangles.
+ */
+export function computeBallTransferDurationFromRects(
+  sourceRect: Rect2D | null | undefined,
+  destRect: Rect2D | null | undefined,
+): number {
+  return computeBallTransferDurationMs(
+    computeBallTransferDistancePx(sourceRect, destRect),
+  );
 }
 
 /**
@@ -332,6 +384,7 @@ export interface BallTransferFrame {
   shadowOpacity: number;
   shadowScale: number;
   shadowY: number;
+  sheenOpacity: number;
   opacity: number;
 }
 
@@ -389,24 +442,31 @@ export function computeBallTransferFrame(
   };
   const spinDir = dx < 0 ? -1 : 1;
 
+  const floorSourceY = sourceRect.top + sourceRect.height * 0.94;
+  const floorDestY = destRect.top + destRect.height * 0.94;
+  const isMultiRow =
+    Math.abs(floorDestY - floorSourceY) >
+    Math.min(sourceRect.height, destRect.height) * 0.35;
   const departEnd = 0.22;
   const arcEnd = 0.72;
 
   if (t < departEnd) {
     const p = easeOutCubic(t / departEnd);
-    const bounceOffset = Math.sin(p * Math.PI) * 5;
+    const liftPulse = Math.sin(p * Math.PI);
+    const bounceOffset = liftPulse * 5;
     return {
       phase: 'depart',
       center: {
         x: lerp(startPoint.x, sourceApex.x, p),
         y: lerp(startPoint.y, sourceApex.y, p) - bounceOffset,
       },
-      scaleX: lerp(1.0, 0.94, Math.sin(p * Math.PI)),
-      scaleY: lerp(1.0, 1.08, Math.sin(p * Math.PI)),
+      scaleX: lerp(1.0, 0.94, liftPulse),
+      scaleY: lerp(1.0, 1.08, liftPulse),
       rotationDeg: spinDir * lerp(0, 18, p),
-      shadowOpacity: lerp(0.35, 0.18, p),
+      shadowOpacity: lerp(0.24, 0.18, p),
       shadowScale: lerp(0.95, 0.65, p),
-      shadowY: sourceRect.top + sourceRect.height * 0.94,
+      shadowY: floorSourceY,
+      sheenOpacity: lerp(0, 1, clamp01(p * 1.4)),
       opacity: 1,
     };
   }
@@ -424,9 +484,37 @@ export function computeBallTransferFrame(
       2 * oneMinus * p * controlPoint.y +
       p * p * destApex.y;
 
-    const stretch = Math.sin(p * Math.PI) * 0.04;
-    const floorSourceY = sourceRect.top + sourceRect.height * 0.94;
-    const floorDestY = destRect.top + destRect.height * 0.94;
+    const elevation = Math.sin(p * Math.PI);
+    const stretch = elevation * 0.04;
+
+    // Elevation-linked shadow: fade away smoothly at arc peak so it does not
+    // stamp across unrelated tubes, and avoid sliding across gaps between wrapped rows.
+    let shadowOpacity: number;
+    let shadowScale: number;
+    let shadowY: number;
+
+    if (isMultiRow) {
+      if (p < 0.35) {
+        const fp = easeOutCubic(p / 0.35);
+        shadowOpacity = lerp(0.18, 0, fp);
+        shadowScale = lerp(0.65, 0.42, fp);
+        shadowY = floorSourceY;
+      } else if (p > 0.65) {
+        const fp = easeInCubic((p - 0.65) / 0.35);
+        shadowOpacity = lerp(0, 0.18, fp);
+        shadowScale = lerp(0.42, 0.65, fp);
+        shadowY = floorDestY;
+      } else {
+        shadowOpacity = 0;
+        shadowScale = 0.42;
+        shadowY = p < 0.5 ? floorSourceY : floorDestY;
+      }
+    } else {
+      const spanAttenuation = arcSpan > sourceRect.width * 1.6 ? 0.14 : 0.11;
+      shadowOpacity = Math.max(0.03, 0.18 - elevation * spanAttenuation);
+      shadowScale = 0.65 - elevation * 0.2;
+      shadowY = lerp(floorSourceY, floorDestY, p);
+    }
 
     return {
       phase: 'arc',
@@ -434,9 +522,10 @@ export function computeBallTransferFrame(
       scaleX: 1 + stretch,
       scaleY: 1 - stretch * 0.6,
       rotationDeg: spinDir * lerp(18, 220, p),
-      shadowOpacity: 0.16,
-      shadowScale: 0.56 + Math.abs(p - 0.5) * 0.18,
-      shadowY: lerp(floorSourceY, floorDestY, p),
+      shadowOpacity,
+      shadowScale,
+      shadowY,
+      sheenOpacity: 1,
       opacity: 1,
     };
   }
@@ -444,25 +533,30 @@ export function computeBallTransferFrame(
   // Landing & settling bounce inside destination tube
   const p = clamp01((t - arcEnd) / (1 - arcEnd));
   const dropPhaseEnd = 0.62;
+  // Fade rotating sheen seamlessly to 0 so unmounting into static BallTubeSvg has zero pop
+  const sheenOpacity = 1 - easeOutCubic(p);
+
   if (p <= dropPhaseEnd) {
     const dp = easeInCubic(p / dropPhaseEnd);
+    const dropStretch = Math.sin(dp * Math.PI) * 0.065;
     return {
       phase: 'land',
       center: {
         x: endPoint.x,
         y: lerp(destApex.y, endPoint.y, dp),
       },
-      scaleX: lerp(0.95, 1.0, dp),
-      scaleY: lerp(1.07, 1.0, dp),
+      scaleX: 1 - dropStretch * 0.78,
+      scaleY: 1 + dropStretch,
       rotationDeg: spinDir * lerp(220, 270, dp),
-      shadowOpacity: lerp(0.2, 0.42, dp),
+      shadowOpacity: lerp(0.18, 0.38, dp),
       shadowScale: lerp(0.65, 1.0, dp),
-      shadowY: destRect.top + destRect.height * 0.94,
+      shadowY: floorDestY,
+      sheenOpacity,
       opacity: 1,
     };
   }
 
-  // Squash & settle oscillation
+  // Squash & settle oscillation (fades temporary overlay shadow cleanly into tube base shadow)
   const sp = (p - dropPhaseEnd) / (1 - dropPhaseEnd);
   const decay = 1 - sp;
   const bounceY = -Math.abs(Math.sin(sp * Math.PI * 1.35)) * 7.5 * decay;
@@ -477,9 +571,10 @@ export function computeBallTransferFrame(
     scaleX: 1 + squash,
     scaleY: 1 - squash * 0.9,
     rotationDeg: spinDir * 270,
-    shadowOpacity: 0.42 - decay * 0.08,
+    shadowOpacity: 0.38 * decay,
     shadowScale: 1.0 + squash * 0.8,
-    shadowY: destRect.top + destRect.height * 0.94,
+    shadowY: floorDestY,
+    sheenOpacity,
     opacity: 1,
   };
 }
@@ -500,6 +595,54 @@ export function getVisibleBallsDuringTransfer(
     return balls;
   }
   return balls.slice(0, activeTransfer.toBallIndex);
+}
+
+/**
+ * Masks all committed destination balls currently travelling in flight across
+ * one or more concurrent Ball Sort transfers so rapid moves never duplicate balls.
+ */
+export function getVisibleBallsDuringTransfers(
+  balls: PuzzleColorId[],
+  tubeIndex: number,
+  activeTransfers: readonly Pick<ActiveBallTransfer, 'toIndex' | 'toBallIndex'>[],
+): PuzzleColorId[] {
+  if (!activeTransfers || activeTransfers.length === 0) {
+    return balls;
+  }
+  let cutoff = balls.length;
+  for (let i = 0; i < activeTransfers.length; i += 1) {
+    const t = activeTransfers[i];
+    if (t.toIndex === tubeIndex && t.toBallIndex < cutoff) {
+      cutoff = Math.max(0, t.toBallIndex);
+    }
+  }
+  return cutoff < balls.length ? balls.slice(0, cutoff) : balls;
+}
+
+/**
+ * Resolves the next active Ball Sort transfer list when a new move starts rapidly.
+ * - Drops any in-flight transfer whose landed ball is immediately picked up by the new move
+ *   so the same sphere is never rendered twice.
+ * - Keeps unrelated in-flight balls travelling smoothly instead of deleting them mid-air.
+ * - Caps concurrent overlays cleanly at MAX_CONCURRENT_BALL_TRANSFERS.
+ */
+export function resolveNextBallTransfers(
+  current: readonly ActiveBallTransfer[],
+  next: ActiveBallTransfer,
+  maxConcurrent: number = MAX_CONCURRENT_BALL_TRANSFERS,
+): ActiveBallTransfer[] {
+  const safeMax = Math.max(1, maxConcurrent);
+  const kept = current.filter(
+    (item) =>
+      !(
+        item.toIndex === next.fromIndex &&
+        item.toBallIndex === next.fromBallIndex
+      ),
+  );
+  const combined = [...kept, next];
+  return combined.length > safeMax
+    ? combined.slice(combined.length - safeMax)
+    : combined;
 }
 
 /**

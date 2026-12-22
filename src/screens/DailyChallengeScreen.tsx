@@ -65,8 +65,10 @@ import {
   shouldIgnoreKeyboardShortcut,
 } from '../game/shared/gameplayPolish';
 import {
+  BALL_TRANSFER_MAX_DURATION_MS,
   computeBallTransferDurationMs,
   computeWaterPourDurationMs,
+  resolveNextBallTransfers,
   type ActiveBallTransfer,
   type ActiveWaterPourTransfer,
 } from '../game/shared/transferAnimation';
@@ -241,17 +243,19 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const [pouringMove, setPouringMove] = useState<ActivePourAnimation | null>(null);
   const [activePour, setActivePour] = useState<ActiveWaterPourTransfer | null>(null);
   const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
-  const [activeBallTransfer, setActiveBallTransfer] = useState<ActiveBallTransfer | null>(null);
+  const [activeBallTransfers, setActiveBallTransfers] = useState<ActiveBallTransfer[]>([]);
   const [invalidContainerIndex, setInvalidContainerIndex] = useState<number | null>(null);
   const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(null);
 
   const animTimerRef = useRef<number | null>(null);
+  const ballTransferTimersRef = useRef<Map<number, number>>(new Map());
   const invalidTimerRef = useRef<number | null>(null);
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
   const animKeyRef = useRef<number>(0);
   const animTokenRef = useRef<number>(0);
+  const ballMoveTokenRef = useRef<number>(0);
   const purchaseInFlightRef = useRef<boolean>(false);
   const recordedWinRef = useRef<boolean>(false);
   const waterHintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
@@ -277,8 +281,17 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     ? waterState.extraBottlesAdded
     : ballState.extraTubesAdded;
 
+  const clearBallTransferTimers = useCallback(() => {
+    ballMoveTokenRef.current += 1;
+    for (const timerId of ballTransferTimersRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    ballTransferTimersRef.current.clear();
+  }, []);
+
   const clearTransientTimers = useCallback(() => {
     animTokenRef.current += 1;
+    clearBallTransferTimers();
     if (animTimerRef.current !== null) {
       window.clearTimeout(animTimerRef.current);
       animTimerRef.current = null;
@@ -295,7 +308,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       window.clearTimeout(victoryTimerRef.current);
       victoryTimerRef.current = null;
     }
-  }, []);
+  }, [clearBallTransferTimers]);
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
@@ -304,7 +317,16 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   }, []);
 
   const handleBallTransferComplete = useCallback((transferId: number) => {
-    setActiveBallTransfer((prev) => (prev && prev.id === transferId ? null : prev));
+    const timerId = ballTransferTimersRef.current.get(transferId);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      ballTransferTimersRef.current.delete(transferId);
+    }
+    setActiveBallTransfers((prev) =>
+      prev.some((item) => item.id === transferId)
+        ? prev.filter((item) => item.id !== transferId)
+        : prev,
+    );
   }, []);
 
   useEffect(() => {
@@ -313,7 +335,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       setPouringMove(null);
       setActivePour(null);
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidContainerIndex(null);
       setJustCompletedIndex(null);
     }
@@ -329,7 +351,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       setPouringMove(null);
       setActivePour(null);
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidContainerIndex(null);
       setJustCompletedIndex(null);
       setHintMove(null);
@@ -766,9 +788,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
         if (!reducedMotion) {
           const animKey = (animKeyRef.current += 1);
-          const token = (animTokenRef.current += 1);
-          setMovedToIndex(null);
-          setActiveBallTransfer({
+          const token = ballMoveTokenRef.current;
+          const nextTransfer: ActiveBallTransfer = {
             id: animKey,
             fromIndex: move.fromIndex,
             toIndex: move.toIndex,
@@ -778,15 +799,34 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             toBallIndex: Math.max(0, result.state.tubes[move.toIndex].length - 1),
             wasSourceSelected: current.selectedTubeIndex === move.fromIndex,
             durationMs,
-          });
-          if (animTimerRef.current !== null) window.clearTimeout(animTimerRef.current);
-          animTimerRef.current = window.setTimeout(() => {
-            if (animTokenRef.current === token) {
-              setActiveBallTransfer((prev) => (prev && prev.id === animKey ? null : prev));
+          };
+          setMovedToIndex(null);
+          setActiveBallTransfers((prev) => {
+            const nextList = resolveNextBallTransfers(prev, nextTransfer);
+            const activeIds = new Set(nextList.map((item) => item.id));
+            for (const [id, timerId] of ballTransferTimersRef.current.entries()) {
+              if (!activeIds.has(id)) {
+                window.clearTimeout(timerId);
+                ballTransferTimersRef.current.delete(id);
+              }
             }
-          }, durationMs + 180);
+            return nextList;
+          });
+          const fallbackDelayMs = Math.max(durationMs, BALL_TRANSFER_MAX_DURATION_MS) + 220;
+          const timerId = window.setTimeout(() => {
+            ballTransferTimersRef.current.delete(animKey);
+            if (ballMoveTokenRef.current === token) {
+              setActiveBallTransfers((prev) =>
+                prev.some((item) => item.id === animKey)
+                  ? prev.filter((item) => item.id !== animKey)
+                  : prev,
+              );
+            }
+          }, fallbackDelayMs);
+          ballTransferTimersRef.current.set(animKey, timerId);
         } else {
-          setActiveBallTransfer(null);
+          clearBallTransferTimers();
+          setActiveBallTransfers([]);
           setMovedToIndex(null);
         }
 
@@ -811,7 +851,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         }
       }
     },
-    [handleVictory, paused, reducedMotion],
+    [clearBallTransferTimers, handleVictory, paused, reducedMotion],
   );
 
   const executeRestart = useCallback(() => {
@@ -821,7 +861,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
     setPouringMove(null);
     setActivePour(null);
     setMovedToIndex(null);
-    setActiveBallTransfer(null);
+    setActiveBallTransfers([]);
     setInvalidContainerIndex(null);
     setJustCompletedIndex(null);
     setHintMove(null);
@@ -879,15 +919,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         }
         soundService.play('undo');
         soundService.pulseHaptic('light');
-        animTokenRef.current += 1;
+        clearBallTransferTimers();
         setHintMove(null);
         setMovedToIndex(null);
-        setActiveBallTransfer(null);
+        setActiveBallTransfers([]);
         setBallState(res.state);
         setStatusNote(`Move undone · Back to ${res.state.moves} moves.`);
       }
     },
-    [isWater, onUseBooster],
+    [clearBallTransferTimers, isWater, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -968,15 +1008,15 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         if (!addedRes.added || addedRes.newTubeIndex === null) return;
         soundService.play('extra_container');
         soundService.pulseHaptic('medium');
-        animTokenRef.current += 1;
+        clearBallTransferTimers();
         setMovedToIndex(null);
-        setActiveBallTransfer(null);
+        setActiveBallTransfers([]);
         setHintMove(null);
         setBallState(addedRes.state);
         setStatusNote(`Extra Tube added (Tube ${addedRes.newTubeIndex + 1}).`);
       }
     },
-    [isWater, onUseBooster],
+    [clearBallTransferTimers, isWater, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -1516,7 +1556,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               completedIndices={ballCompletedIndices}
               justCompletedIndex={justCompletedIndex}
               movedToIndex={movedToIndex}
-              activeBallTransfer={activeBallTransfer}
+              activeBallTransfers={activeBallTransfers}
               onBallTransferComplete={handleBallTransferComplete}
               invalidTubeIndex={invalidContainerIndex}
               hintMove={hintMove}

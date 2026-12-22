@@ -1,18 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BALL_TRANSFER_MAX_DURATION_MS,
+  BALL_TRANSFER_MIN_DURATION_MS,
   buildWavyMeniscusPath,
   clamp01,
+  computeBallTransferDistancePx,
+  computeBallTransferDurationFromRects,
   computeBallTransferDurationMs,
   computeBallTransferFrame,
   computeWaterPourDurationMs,
   computeWaterPourFrame,
   getVisibleBallsDuringTransfer,
+  getVisibleBallsDuringTransfers,
+  isValidRect2D,
+  MAX_CONCURRENT_BALL_TRANSFERS,
+  resolveNextBallTransfers,
+  type ActiveBallTransfer,
 } from './transferAnimation';
 
 const SOURCE_RECT = { left: 100, top: 80, width: 88, height: 174 };
 const DEST_RECT = { left: 360, top: 80, width: 88, height: 174 };
 const DEST_LEFT_RECT = { left: 12, top: 80, width: 88, height: 174 };
+const ROW_TWO_FAR_RECT = { left: 420, top: 310, width: 88, height: 174 };
 
 test('computeWaterPourFrame moves bottle toward destination, tilts, drains source, fills dest, and returns cleanly', () => {
   const spec = {
@@ -81,6 +91,7 @@ test('computeBallTransferFrame creates a smooth curved arc above both tube rims 
   const start = computeBallTransferFrame(0, spec, SOURCE_RECT, DEST_RECT);
   assert.equal(start.phase, 'depart');
   assert.equal(start.opacity, 1);
+  assert.equal(start.sheenOpacity, 0);
 
   const mid = computeBallTransferFrame(0.47, spec, SOURCE_RECT, DEST_RECT);
   assert.equal(mid.phase, 'arc');
@@ -89,6 +100,7 @@ test('computeBallTransferFrame creates a smooth curved arc above both tube rims 
   // Horizontal position should be midway between source and destination
   assert.ok(mid.center.x > SOURCE_RECT.left + 80 && mid.center.x < DEST_RECT.left + 20);
   assert.ok(mid.rotationDeg > 30);
+  assert.equal(mid.sheenOpacity, 1);
 
   const end = computeBallTransferFrame(1, spec, SOURCE_RECT, DEST_RECT);
   assert.equal(end.phase, 'land');
@@ -96,6 +108,98 @@ test('computeBallTransferFrame creates a smooth curved arc above both tube rims 
   assert.ok(Math.abs(end.scaleY - 1) < 0.01);
   assert.ok(Math.abs(end.center.x - (DEST_RECT.left + DEST_RECT.width * 0.5)) < 1);
   assert.ok(end.center.y > DEST_RECT.top + 80);
+  // Sheen and temporary overlay shadow fade cleanly to 0 before unmount
+  assert.equal(end.sheenOpacity, 0);
+  assert.equal(end.shadowOpacity, 0);
+});
+
+test('Ball Sort phase boundaries are strictly continuous at t = 0.22 and t = 0.72', () => {
+  const spec = {
+    fromBallIndex: 1,
+    toBallIndex: 2,
+    wasSourceSelected: true,
+  };
+  const eps = 1e-4;
+
+  for (const dst of [DEST_RECT, DEST_LEFT_RECT, ROW_TWO_FAR_RECT]) {
+    const beforeDepart = computeBallTransferFrame(0.22 - eps, spec, SOURCE_RECT, dst);
+    const afterDepart = computeBallTransferFrame(0.22 + eps, spec, SOURCE_RECT, dst);
+    assert.equal(beforeDepart.phase, 'depart');
+    assert.equal(afterDepart.phase, 'arc');
+    assert.ok(Math.abs(beforeDepart.center.x - afterDepart.center.x) < 1.5);
+    assert.ok(Math.abs(beforeDepart.center.y - afterDepart.center.y) < 1.5);
+    assert.ok(Math.abs(beforeDepart.scaleX - afterDepart.scaleX) < 0.01);
+    assert.ok(Math.abs(beforeDepart.scaleY - afterDepart.scaleY) < 0.01);
+    assert.ok(Math.abs(beforeDepart.rotationDeg - afterDepart.rotationDeg) < 1);
+    assert.ok(Math.abs(beforeDepart.shadowOpacity - afterDepart.shadowOpacity) < 0.01);
+    assert.ok(Math.abs(beforeDepart.shadowScale - afterDepart.shadowScale) < 0.01);
+    assert.ok(Math.abs(beforeDepart.shadowY - afterDepart.shadowY) < 1);
+    assert.ok(Math.abs(beforeDepart.sheenOpacity - afterDepart.sheenOpacity) < 0.01);
+
+    const beforeLand = computeBallTransferFrame(0.72 - eps, spec, SOURCE_RECT, dst);
+    const afterLand = computeBallTransferFrame(0.72 + eps, spec, SOURCE_RECT, dst);
+    assert.equal(beforeLand.phase, 'arc');
+    assert.equal(afterLand.phase, 'land');
+    assert.ok(Math.abs(beforeLand.center.x - afterLand.center.x) < 1.5);
+    assert.ok(Math.abs(beforeLand.center.y - afterLand.center.y) < 1.5);
+    assert.ok(Math.abs(beforeLand.scaleX - afterLand.scaleX) < 0.01);
+    assert.ok(Math.abs(beforeLand.scaleY - afterLand.scaleY) < 0.01);
+    assert.ok(Math.abs(beforeLand.rotationDeg - afterLand.rotationDeg) < 1);
+    assert.ok(Math.abs(beforeLand.shadowOpacity - afterLand.shadowOpacity) < 0.01);
+    assert.ok(Math.abs(beforeLand.shadowScale - afterLand.shadowScale) < 0.01);
+    assert.ok(Math.abs(beforeLand.shadowY - afterLand.shadowY) < 1);
+    assert.ok(Math.abs(beforeLand.sheenOpacity - afterLand.sheenOpacity) < 0.02);
+  }
+});
+
+test('Ball Sort shadow attenuates at peak elevation and fades completely across wrapped rows', () => {
+  const spec = { fromBallIndex: 2, toBallIndex: 0, wasSourceSelected: true };
+
+  // Same-row transfer dims shadow sharply over unrelated intermediate tubes
+  const departSingle = computeBallTransferFrame(0.22, spec, SOURCE_RECT, DEST_RECT);
+  const midSingle = computeBallTransferFrame(0.47, spec, SOURCE_RECT, DEST_RECT);
+  assert.ok(midSingle.shadowOpacity < departSingle.shadowOpacity * 0.5);
+  assert.ok(midSingle.shadowScale < departSingle.shadowScale);
+
+  // Multi-row wrapped transfer hides shadow mid-flight instead of sliding across row gaps
+  const midWrapped = computeBallTransferFrame(0.47, spec, SOURCE_RECT, ROW_TWO_FAR_RECT);
+  assert.equal(midWrapped.shadowOpacity, 0);
+
+  // Landing on destination row brings shadow back cleanly beneath destination tube
+  const landingWrapped = computeBallTransferFrame(0.88, spec, SOURCE_RECT, ROW_TWO_FAR_RECT);
+  assert.ok(landingWrapped.shadowOpacity > 0.15);
+  assert.ok(
+    Math.abs(landingWrapped.shadowY - (ROW_TWO_FAR_RECT.top + ROW_TWO_FAR_RECT.height * 0.94)) < 1,
+  );
+});
+
+test('Euclidean Ball Sort distance & duration handle mobile, desktop, wrapped, and invalid rects safely', () => {
+  const adjacentMobile = { left: 82, top: 80, width: 74, height: 160 };
+  const sourceMobile = { left: 0, top: 80, width: 74, height: 160 };
+
+  assert.equal(isValidRect2D(null), false);
+  assert.equal(isValidRect2D({ left: 0, top: 0, width: 0, height: 100 }), false);
+  assert.equal(isValidRect2D({ left: Number.NaN, top: 0, width: 74, height: 160 }), false);
+  assert.equal(computeBallTransferDistancePx(null, DEST_RECT), 0);
+  assert.equal(computeBallTransferDurationFromRects(null, DEST_RECT), BALL_TRANSFER_MIN_DURATION_MS);
+  assert.equal(computeBallTransferDurationMs(Number.NaN), BALL_TRANSFER_MIN_DURATION_MS);
+
+  const shortDist = computeBallTransferDistancePx(sourceMobile, adjacentMobile);
+  const longSameRowDist = computeBallTransferDistancePx(SOURCE_RECT, DEST_RECT);
+  const wrappedDist = computeBallTransferDistancePx(SOURCE_RECT, ROW_TWO_FAR_RECT);
+
+  assert.equal(Math.round(shortDist), 82);
+  assert.ok(longSameRowDist > shortDist);
+  assert.ok(wrappedDist > longSameRowDist);
+
+  const shortDur = computeBallTransferDurationFromRects(sourceMobile, adjacentMobile);
+  const midDur = computeBallTransferDurationFromRects(SOURCE_RECT, DEST_RECT);
+  const longDur = computeBallTransferDurationFromRects(SOURCE_RECT, ROW_TWO_FAR_RECT);
+
+  assert.ok(shortDur >= BALL_TRANSFER_MIN_DURATION_MS && shortDur <= midDur);
+  assert.ok(midDur <= longDur && longDur <= BALL_TRANSFER_MAX_DURATION_MS);
+  // Clamps very large distances so distant tubes are never unexpectedly slow
+  assert.equal(computeBallTransferDurationMs(5000), BALL_TRANSFER_MAX_DURATION_MS);
 });
 
 test('getVisibleBallsDuringTransfer prevents duplicate ball rendering during travel', () => {
@@ -114,6 +218,66 @@ test('getVisibleBallsDuringTransfer prevents duplicate ball rendering during tra
 
   const noTransfer = getVisibleBallsDuringTransfer(committedDestBalls, 4, null);
   assert.deepEqual(noTransfer, ['amber', 'coral', 'azure']);
+});
+
+test('resolveNextBallTransfers and getVisibleBallsDuringTransfers keep rapid consecutive moves smooth and duplicate-free', () => {
+  const makeTransfer = (
+    id: number,
+    fromIndex: number,
+    toIndex: number,
+    fromBallIndex: number,
+    toBallIndex: number,
+  ): ActiveBallTransfer => ({
+    id,
+    fromIndex,
+    toIndex,
+    color: 'azure',
+    capacity: 4,
+    fromBallIndex,
+    toBallIndex,
+    wasSourceSelected: true,
+    durationMs: 500,
+  });
+
+  // Independent rapid moves stay concurrent instead of deleting the first ball mid-flight
+  const t1 = makeTransfer(1, 0, 2, 3, 1);
+  const t2 = makeTransfer(2, 1, 3, 2, 0);
+  const afterTwo = resolveNextBallTransfers([t1], t2);
+  assert.deepEqual(
+    afterTwo.map((t) => t.id),
+    [1, 2],
+  );
+
+  // Two rapid drops into the same destination tube mask from the lowest slot upward
+  const tSameDest = makeTransfer(3, 4, 2, 1, 2);
+  const afterSameDest = resolveNextBallTransfers([t1, tSameDest], makeTransfer(4, 5, 6, 0, 0));
+  assert.deepEqual(
+    getVisibleBallsDuringTransfers(['amber', 'azure', 'azure'], 2, afterSameDest),
+    ['amber'],
+  );
+
+  // Picking up an in-flight destination ball drops the earlier transfer so it is never duplicated
+  const redirected = makeTransfer(5, 2, 4, 1, 0);
+  const afterRedirect = resolveNextBallTransfers([t1, t2], redirected);
+  assert.deepEqual(
+    afterRedirect.map((t) => t.id),
+    [2, 5],
+  );
+
+  // Concurrency stays strictly bounded
+  const capped = resolveNextBallTransfers(
+    [
+      makeTransfer(10, 0, 1, 0, 0),
+      makeTransfer(11, 2, 3, 0, 0),
+      makeTransfer(12, 4, 5, 0, 0),
+    ],
+    makeTransfer(13, 6, 7, 0, 0),
+  );
+  assert.equal(capped.length, MAX_CONCURRENT_BALL_TRANSFERS);
+  assert.deepEqual(
+    capped.map((t) => t.id),
+    [11, 12, 13],
+  );
 });
 
 test('duration, clamp01, and wavy meniscus helpers stay bounded and deterministic', () => {

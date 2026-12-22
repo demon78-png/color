@@ -56,7 +56,9 @@ import {
   shouldIgnoreKeyboardShortcut,
 } from '../game/shared/gameplayPolish';
 import {
+  BALL_TRANSFER_MAX_DURATION_MS,
   computeBallTransferDurationMs,
+  resolveNextBallTransfers,
   type ActiveBallTransfer,
 } from '../game/shared/transferAnimation';
 import { useActivePlayTimeTracker } from '../hooks/useActivePlayTimeTracker';
@@ -228,14 +230,14 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   );
   const [movedToIndex, setMovedToIndex] = useState<number | null>(null);
   const [moveAnimationKey, setMoveAnimationKey] = useState<number>(0);
-  const [activeBallTransfer, setActiveBallTransfer] = useState<ActiveBallTransfer | null>(null);
+  const [activeBallTransfers, setActiveBallTransfers] = useState<ActiveBallTransfer[]>([]);
   const [invalidTubeIndex, setInvalidTubeIndex] = useState<number | null>(null);
   const [justCompletedIndex, setJustCompletedIndex] = useState<number | null>(null);
   const [hintMove, setHintMove] = useState<{ fromIndex: number; toIndex: number } | null>(
     null,
   );
 
-  const moveTimerRef = useRef<number | null>(null);
+  const ballTransferTimersRef = useRef<Map<number, number>>(new Map());
   const invalidTimerRef = useRef<number | null>(null);
   const completeTimerRef = useRef<number | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
@@ -265,14 +267,18 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
   const reducedMotion = useEffectiveReducedMotion(profile.settings.reducedMotion);
 
-  const clearTransientTimers = useCallback(() => {
+  const clearBallTransferTimers = useCallback(() => {
     moveTokenRef.current += 1;
+    for (const timerId of ballTransferTimersRef.current.values()) {
+      window.clearTimeout(timerId);
+    }
+    ballTransferTimersRef.current.clear();
+  }, []);
+
+  const clearTransientTimers = useCallback(() => {
+    clearBallTransferTimers();
     invalidTokenRef.current += 1;
     completeTokenRef.current += 1;
-    if (moveTimerRef.current !== null) {
-      window.clearTimeout(moveTimerRef.current);
-      moveTimerRef.current = null;
-    }
     if (invalidTimerRef.current !== null) {
       window.clearTimeout(invalidTimerRef.current);
       invalidTimerRef.current = null;
@@ -285,19 +291,28 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       window.clearTimeout(victoryTimerRef.current);
       victoryTimerRef.current = null;
     }
-  }, []);
+  }, [clearBallTransferTimers]);
 
   useEffect(() => clearTransientTimers, [clearTransientTimers]);
 
   const handleBallTransferComplete = useCallback((transferId: number) => {
-    setActiveBallTransfer((prev) => (prev && prev.id === transferId ? null : prev));
+    const timerId = ballTransferTimersRef.current.get(transferId);
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+      ballTransferTimersRef.current.delete(transferId);
+    }
+    setActiveBallTransfers((prev) =>
+      prev.some((item) => item.id === transferId)
+        ? prev.filter((item) => item.id !== transferId)
+        : prev,
+    );
   }, []);
 
   useEffect(() => {
     if (paused) {
       clearTransientTimers();
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
     }
@@ -387,7 +402,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       setOverrideLevelDef(null);
       setActiveLevelNumber(safeLevel);
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
       setHintMove(null);
@@ -425,7 +440,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         recordedWinForRunRef.current = false;
         resetRunTimer(0);
         resetRunFlags();
-        setActiveBallTransfer(null);
+        clearBallTransferTimers();
+        setActiveBallTransfers([]);
         setMovedToIndex(null);
         setGameState(
           createInitialBallSortState({
@@ -569,10 +585,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
 
         if (!reducedMotion) {
           const animKey = (animKeyRef.current += 1);
-          const token = (moveTokenRef.current += 1);
-          setMoveAnimationKey(animKey);
-          setMovedToIndex(null);
-          setActiveBallTransfer({
+          const token = moveTokenRef.current;
+          const nextTransfer: ActiveBallTransfer = {
             id: animKey,
             fromIndex: move.fromIndex,
             toIndex: move.toIndex,
@@ -582,18 +596,37 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
             toBallIndex: Math.max(0, result.state.tubes[move.toIndex].length - 1),
             wasSourceSelected: current.selectedTubeIndex === move.fromIndex,
             durationMs,
-          });
-          if (moveTimerRef.current !== null) {
-            window.clearTimeout(moveTimerRef.current);
-          }
-          // Safety fallback in case requestAnimationFrame is throttled in a background tab.
-          moveTimerRef.current = window.setTimeout(() => {
-            if (shouldClearAnimationToken(moveTokenRef.current, token)) {
-              setActiveBallTransfer((prev) => (prev && prev.id === animKey ? null : prev));
+          };
+          setMoveAnimationKey(animKey);
+          setMovedToIndex(null);
+          setActiveBallTransfers((prev) => {
+            const nextList = resolveNextBallTransfers(prev, nextTransfer);
+            const activeIds = new Set(nextList.map((item) => item.id));
+            for (const [id, timerId] of ballTransferTimersRef.current.entries()) {
+              if (!activeIds.has(id)) {
+                window.clearTimeout(timerId);
+                ballTransferTimersRef.current.delete(id);
+              }
             }
-          }, durationMs + 180);
+            return nextList;
+          });
+          // Safety fallback in case requestAnimationFrame is throttled in a background tab.
+          // Uses the max possible measured Euclidean duration so wrapped-row jumps never time out early.
+          const fallbackDelayMs = Math.max(durationMs, BALL_TRANSFER_MAX_DURATION_MS) + 220;
+          const timerId = window.setTimeout(() => {
+            ballTransferTimersRef.current.delete(animKey);
+            if (shouldClearAnimationToken(moveTokenRef.current, token)) {
+              setActiveBallTransfers((prev) =>
+                prev.some((item) => item.id === animKey)
+                  ? prev.filter((item) => item.id !== animKey)
+                  : prev,
+              );
+            }
+          }, fallbackDelayMs);
+          ballTransferTimersRef.current.set(animKey, timerId);
         } else {
-          setActiveBallTransfer(null);
+          clearBallTransferTimers();
+          setActiveBallTransfers([]);
           setMovedToIndex(null);
         }
 
@@ -651,6 +684,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       }
     },
     [
+      clearBallTransferTimers,
       flushPlayTime,
       getRunElapsedMs,
       isPlayableBoard,
@@ -672,7 +706,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
     resetRunTimer(0);
     resetRunFlags();
     setMovedToIndex(null);
-    setActiveBallTransfer(null);
+    setActiveBallTransfers([]);
     setInvalidTubeIndex(null);
     setJustCompletedIndex(null);
     setHintMove(null);
@@ -712,18 +746,18 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       markRunFlag('undo');
       soundService.play('undo');
       soundService.pulseHaptic('light');
-      moveTokenRef.current += 1;
+      clearBallTransferTimers();
       invalidTokenRef.current += 1;
       completeTokenRef.current += 1;
       setHintMove(null);
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidTubeIndex(null);
       setJustCompletedIndex(null);
       setGameState(undoRes.state);
       setStatusNote(`Move undone · Back to ${undoRes.state.moves} moves.`);
     },
-    [markRunFlag, onUseBooster],
+    [clearBallTransferTimers, markRunFlag, onUseBooster],
   );
 
   const applyHintAction = useCallback(
@@ -783,9 +817,9 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
       markRunFlag('extra');
       soundService.play('extra_container');
       soundService.pulseHaptic('medium');
-      moveTokenRef.current += 1;
+      clearBallTransferTimers();
       setMovedToIndex(null);
-      setActiveBallTransfer(null);
+      setActiveBallTransfers([]);
       setInvalidTubeIndex(null);
       setHintMove(null);
       setGameState(addedRes.state);
@@ -793,7 +827,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         `Extra Tube added (Tube ${addedRes.newTubeIndex + 1}) · Move any top ball inside.`,
       );
     },
-    [markRunFlag, onUseBooster],
+    [clearBallTransferTimers, markRunFlag, onUseBooster],
   );
 
   const handleConfirmBoosterPurchase = (boosterId: BoosterId) => {
@@ -1162,7 +1196,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 justCompletedIndex={justCompletedIndex}
                 movedToIndex={movedToIndex}
                 moveAnimationKey={moveAnimationKey}
-                activeBallTransfer={activeBallTransfer}
+                activeBallTransfers={activeBallTransfers}
                 onBallTransferComplete={handleBallTransferComplete}
                 invalidTubeIndex={invalidTubeIndex}
                 hintMove={hintMove}

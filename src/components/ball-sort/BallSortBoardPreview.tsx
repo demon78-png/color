@@ -1,7 +1,7 @@
 import React, { useCallback, useId, useRef } from 'react';
 import { resolveArrowNavigationIndex } from '../../game/shared/gameplayPolish';
 import {
-  getVisibleBallsDuringTransfer,
+  getVisibleBallsDuringTransfers,
   type ActiveBallTransfer,
 } from '../../game/shared/transferAnimation';
 import type { PuzzleColorId } from '../../types/game';
@@ -20,6 +20,7 @@ interface BallSortBoardPreviewProps {
   movedToIndex?: number | null;
   moveAnimationKey?: number;
   activeBallTransfer?: ActiveBallTransfer | null;
+  activeBallTransfers?: readonly ActiveBallTransfer[];
   onBallTransferComplete?: (transferId: number) => void;
   invalidTubeIndex?: number | null;
   hintMove?: { fromIndex: number; toIndex: number } | null;
@@ -39,6 +40,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
   movedToIndex = null,
   moveAnimationKey = 0,
   activeBallTransfer = null,
+  activeBallTransfers,
   onBallTransferComplete,
   invalidTubeIndex = null,
   hintMove = null,
@@ -53,7 +55,10 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
     },
     [onBallTransferComplete],
   );
-  const liveBallTransfer = !reducedMotion ? activeBallTransfer : null;
+  const liveBallTransfers = reducedMotion
+    ? []
+    : activeBallTransfers ?? (activeBallTransfer ? [activeBallTransfer] : []);
+  const hasLiveTransfer = liveBallTransfers.length > 0;
   const gradientPrefix = `bs-${useId().replace(/:/g, '')}`;
   const isInteractive = typeof onTubeTap === 'function';
   const compact = containers.length >= 9;
@@ -100,7 +105,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
             : hintMove?.toIndex === idx
               ? 'to'
               : null;
-        const visibleBalls = getVisibleBallsDuringTransfer(balls, idx, liveBallTransfer);
+        const visibleBalls = getVisibleBallsDuringTransfers(balls, idx, liveBallTransfers);
 
         return (
           <BallTubeSvg
@@ -121,8 +126,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
             )}
             isCompleted={Boolean(completedIndices?.[idx])}
             justCompleted={justCompletedIndex === idx}
-            isMoveTarget={!liveBallTransfer && movedToIndex === idx}
-            animationKey={!liveBallTransfer && movedToIndex === idx ? moveAnimationKey : 0}
+            isMoveTarget={!hasLiveTransfer && movedToIndex === idx}
+            animationKey={!hasLiveTransfer && movedToIndex === idx ? moveAnimationKey : 0}
             isInvalidTarget={invalidTubeIndex === idx}
             isHinted={hintRole !== null}
             hintRole={hintRole}
@@ -133,7 +138,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
         );
       })}
       <BallTransferOverlay
-        transfer={liveBallTransfer}
+        transfers={liveBallTransfers}
         boardRef={boardRef}
         showColorSymbols={showColorSymbols}
         onComplete={handleTransferDone}

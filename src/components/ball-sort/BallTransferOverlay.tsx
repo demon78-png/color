@@ -2,40 +2,49 @@ import React, { useId, useLayoutEffect, useRef } from 'react';
 import {
   BALL_TUBE_SVG,
   clamp01,
+  computeBallTransferDistancePx,
+  computeBallTransferDurationFromRects,
   computeBallTransferFrame,
+  isValidRect2D,
   type ActiveBallTransfer,
   type Rect2D,
 } from '../../game/shared/transferAnimation';
 import { PUZZLE_PALETTE } from '../../types/game';
 
 interface BallTransferOverlayProps {
-  transfer: ActiveBallTransfer | null;
+  transfer?: ActiveBallTransfer | null;
+  transfers?: readonly ActiveBallTransfer[];
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
   onComplete: (transferId: number) => void;
 }
+
+const OVERLAY_SPHERE_RADIUS = 18;
+const OVERLAY_VIEWBOX_HALF = 20;
+const SPHERE_BOX_SCALE = OVERLAY_VIEWBOX_HALF / OVERLAY_SPHERE_RADIUS;
 
 function getRelativeSvgRect(boardEl: HTMLElement, index: number): Rect2D | null {
   const svgEl = boardEl.querySelector<SVGSVGElement>(`[data-container-index="${index}"] svg`);
   if (!svgEl) return null;
   const boardRect = boardEl.getBoundingClientRect();
   const rect = svgEl.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0 || boardRect.width <= 0 || boardRect.height <= 0) {
-    return null;
-  }
-  return {
+  const relative: Rect2D = {
     left: rect.left - boardRect.left,
     top: rect.top - boardRect.top,
     width: rect.width,
     height: rect.height,
   };
+  return isValidRect2D(relative) ? relative : null;
 }
 
-/**
- * High-precision 60fps overlay animating a single travelling glossy ball along a curved Bézier arc.
- * Updates DOM transforms directly via requestAnimationFrame with zero per-frame React re-renders.
- */
-export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
+interface BallTransferItemProps {
+  transfer: ActiveBallTransfer;
+  boardRef: React.RefObject<HTMLDivElement | null>;
+  showColorSymbols: boolean;
+  onComplete: (transferId: number) => void;
+}
+
+const BallTransferItem: React.FC<BallTransferItemProps> = ({
   transfer,
   boardRef,
   showColorSymbols,
@@ -48,10 +57,10 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const ballWrapRef = useRef<HTMLDivElement>(null);
   const ballSpinRef = useRef<SVGGElement>(null);
+  const sheenPathRef = useRef<SVGPathElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!transfer) return;
     const boardEl = boardRef.current;
     const rootEl = rootRef.current;
     const ballWrapEl = ballWrapRef.current;
@@ -60,35 +69,76 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
       return;
     }
 
-    const sourceRect = getRelativeSvgRect(boardEl, transfer.fromIndex);
-    const destRect = getRelativeSvgRect(boardEl, transfer.toIndex);
+    let sourceRect = getRelativeSvgRect(boardEl, transfer.fromIndex);
+    let destRect = getRelativeSvgRect(boardEl, transfer.toIndex);
     if (!sourceRect || !destRect) {
       onCompleteRef.current(transfer.id);
       return;
     }
 
-    const diameterPx =
-      ((BALL_TUBE_SVG.ballRadius * 2) / BALL_TUBE_SVG.viewBoxWidth) * sourceRect.width;
-    const radiusPx = diameterPx * 0.5;
-    ballWrapEl.style.width = `${diameterPx}px`;
-    ballWrapEl.style.height = `${diameterPx}px`;
+    let diameterPx = 0;
+    let boxSizePx = 0;
+    let boxHalfPx = 0;
+    let shadowWidthPx = 0;
+    let shadowHeightPx = 0;
+    let durationMs = transfer.durationMs;
 
-    if (shadowRef.current) {
-      shadowRef.current.style.width = `${diameterPx * 1.05}px`;
-      shadowRef.current.style.height = `${Math.max(6, diameterPx * 0.24)}px`;
-    }
+    const syncMetrics = (src: Rect2D, dst: Rect2D) => {
+      diameterPx =
+        ((BALL_TUBE_SVG.ballRadius * 2) / BALL_TUBE_SVG.viewBoxWidth) * src.width;
+      // Scale box by 20/18 so the SVG circle (r=18 in viewBox 40x40) matches
+      // the exact rendered sphere diameter inside BallTubeSvg with zero size pop.
+      boxSizePx = diameterPx * SPHERE_BOX_SCALE;
+      boxHalfPx = boxSizePx * 0.5;
+      shadowWidthPx = diameterPx * 1.18;
+      shadowHeightPx = Math.max(7, diameterPx * 0.3);
+
+      ballWrapEl.style.width = `${boxSizePx.toFixed(2)}px`;
+      ballWrapEl.style.height = `${boxSizePx.toFixed(2)}px`;
+
+      if (shadowRef.current) {
+        shadowRef.current.style.width = `${shadowWidthPx.toFixed(2)}px`;
+        shadowRef.current.style.height = `${shadowHeightPx.toFixed(2)}px`;
+      }
+
+      const distancePx = computeBallTransferDistancePx(src, dst);
+      durationMs = computeBallTransferDurationFromRects(src, dst);
+      rootEl.setAttribute('data-transfer-distance', Math.round(distancePx).toString());
+      rootEl.setAttribute('data-transfer-duration', durationMs.toString());
+    };
+
+    syncMetrics(sourceRect, destRect);
 
     const activeId = transfer.id;
     let rafId = 0;
     let cancelled = false;
+    let geometryDirty = false;
     const startTime = performance.now();
 
+    const markGeometryDirty = () => {
+      geometryDirty = true;
+    };
+
+    const remeasureGeometry = (): boolean => {
+      const nextSource = getRelativeSvgRect(boardEl, transfer.fromIndex);
+      const nextDest = getRelativeSvgRect(boardEl, transfer.toIndex);
+      if (!nextSource || !nextDest) {
+        return false;
+      }
+      sourceRect = nextSource;
+      destRect = nextDest;
+      syncMetrics(sourceRect, destRect);
+      geometryDirty = false;
+      return true;
+    };
+
     const applyFrame = (rawT: number) => {
+      if (!sourceRect || !destRect) return;
       const frame = computeBallTransferFrame(rawT, transfer, sourceRect, destRect);
       rootEl.setAttribute('data-transfer-phase', frame.phase);
 
       ballWrapEl.style.opacity = frame.opacity.toFixed(3);
-      ballWrapEl.style.transform = `translate3d(${(frame.center.x - radiusPx).toFixed(2)}px, ${(frame.center.y - radiusPx).toFixed(2)}px, 0) scale(${frame.scaleX.toFixed(3)}, ${frame.scaleY.toFixed(3)})`;
+      ballWrapEl.style.transform = `translate3d(${(frame.center.x - boxHalfPx).toFixed(2)}px, ${(frame.center.y - boxHalfPx).toFixed(2)}px, 0) scale(${frame.scaleX.toFixed(3)}, ${frame.scaleY.toFixed(3)})`;
 
       if (ballSpinRef.current) {
         ballSpinRef.current.setAttribute(
@@ -97,11 +147,13 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
         );
       }
 
+      if (sheenPathRef.current) {
+        sheenPathRef.current.setAttribute('opacity', frame.sheenOpacity.toFixed(3));
+      }
+
       if (shadowRef.current) {
-        const sW = diameterPx * 1.05;
-        const sH = Math.max(6, diameterPx * 0.24);
         shadowRef.current.style.opacity = frame.shadowOpacity.toFixed(3);
-        shadowRef.current.style.transform = `translate3d(${(frame.center.x - sW * 0.5).toFixed(2)}px, ${(frame.shadowY - sH * 0.5).toFixed(2)}px, 0) scale(${frame.shadowScale.toFixed(3)})`;
+        shadowRef.current.style.transform = `translate3d(${(frame.center.x - shadowWidthPx * 0.5).toFixed(2)}px, ${(frame.shadowY - shadowHeightPx * 0.5).toFixed(2)}px, 0) scale(${frame.shadowScale.toFixed(3)})`;
       }
     };
 
@@ -110,8 +162,12 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
 
     const tick = (now: number) => {
       if (cancelled) return;
+      if (geometryDirty && !remeasureGeometry()) {
+        onCompleteRef.current(activeId);
+        return;
+      }
       const elapsed = now - startTime;
-      const rawT = clamp01(elapsed / Math.max(1, transfer.durationMs));
+      const rawT = clamp01(elapsed / Math.max(1, durationMs));
       applyFrame(rawT);
 
       if (rawT < 1) {
@@ -121,6 +177,16 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
       }
     };
 
+    window.addEventListener('resize', markGeometryDirty, { passive: true });
+    window.addEventListener('orientationchange', markGeometryDirty, { passive: true });
+    window.addEventListener('scroll', markGeometryDirty, { passive: true, capture: true });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(markGeometryDirty);
+      resizeObserver.observe(boardEl);
+    }
+
     rafId = window.requestAnimationFrame(tick);
 
     return () => {
@@ -128,13 +194,16 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
       if (rafId) {
         window.cancelAnimationFrame(rafId);
       }
+      window.removeEventListener('resize', markGeometryDirty);
+      window.removeEventListener('orientationchange', markGeometryDirty);
+      window.removeEventListener('scroll', markGeometryDirty, { capture: true });
+      resizeObserver?.disconnect();
     };
   }, [transfer, boardRef]);
 
-  if (!transfer) return null;
-
   const swatch = PUZZLE_PALETTE[transfer.color];
   const gradId = `bs-ovr-ball-${overlayUid}`;
+  const shadowGradId = `bs-ovr-shadow-${overlayUid}`;
 
   return (
     <div
@@ -145,71 +214,80 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
       data-transfer-id={transfer.id}
       data-transfer-phase="depart"
     >
-      {/* Subtle travelling floor shadow synced beneath the curved arc */}
+      {/* Lightweight radial-gradient shadow (no CSS blur filter repaints on mobile GPUs) */}
       <div
         ref={shadowRef}
-        className="pointer-events-none absolute top-0 left-0 rounded-full bg-slate-950/75 will-change-transform"
-        style={{ filter: 'blur(3px)' }}
+        className="pointer-events-none absolute top-0 left-0 rounded-full will-change-transform"
+        style={{
+          background: `radial-gradient(ellipse at center, rgba(4,6,22,0.72) 0%, rgba(4,6,22,0.34) 48%, rgba(4,6,22,0) 76%)`,
+        }}
       />
 
-      {/* Single glossy travelling sphere */}
+      {/* Single glossy travelling sphere (no SVG drop-shadow filter on animating layer) */}
       <div
         ref={ballWrapRef}
         className="pointer-events-none absolute top-0 left-0 will-change-transform"
       >
-        <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible drop-shadow-[0_10px_18px_rgba(3,7,24,0.45)]">
+        <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible">
           <defs>
             <radialGradient id={gradId} cx="34%" cy="28%" r="68%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.94" />
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
               <stop offset="22%" stopColor={swatch.light} />
               <stop offset="62%" stopColor={swatch.base} />
               <stop offset="100%" stopColor={swatch.dark} />
             </radialGradient>
+            <radialGradient id={shadowGradId} cx="50%" cy="50%" r="50%">
+              <stop offset="68%" stopColor="rgba(3,7,24,0.34)" />
+              <stop offset="100%" stopColor="rgba(3,7,24,0)" />
+            </radialGradient>
           </defs>
 
-          {/* Subtle ambient halo matching sphere color */}
-          <circle cx="20" cy="20" r="19" fill={swatch.glow} opacity="0.45" />
+          {/* Soft baked-in depth shadow + ambient sphere halo */}
+          <circle cx="20" cy="21.6" r="21.5" fill={`url(#${shadowGradId})`} />
+          <circle cx="20" cy="20" r="19.5" fill={swatch.glow} opacity="0.38" />
 
-          {/* Rotating sphere body + micro sheen band so spin is perceptible */}
+          {/* Rotating sphere body + micro sheen band that fades seamlessly to 0 on landing */}
           <g ref={ballSpinRef}>
             <circle
               cx="20"
               cy="20"
               r="18"
               fill={`url(#${gradId})`}
-              stroke="rgba(255,255,255,0.28)"
-              strokeWidth="0.9"
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="0.95"
             />
             <path
+              ref={sheenPathRef}
               d="M 8 24 A 13 13 0 0 0 30 28"
               fill="none"
-              stroke="rgba(255,255,255,0.16)"
+              stroke="rgba(255,255,255,0.2)"
               strokeWidth="1.6"
               strokeLinecap="round"
+              opacity="0"
             />
           </g>
 
-          {/* Fixed top-left specular highlight so scene lighting stays grounded */}
+          {/* Fixed top-left specular highlight matched to BallTubeSvg lighting */}
           <ellipse
-            cx="13.2"
-            cy="12.6"
-            rx="5.4"
-            ry="3.3"
-            transform="rotate(-28 13.2 12.6)"
-            fill="rgba(255,255,255,0.72)"
+            cx="13.1"
+            cy="12.7"
+            rx="5.45"
+            ry="3.32"
+            transform="rotate(-28 13.1 12.7)"
+            fill="rgba(255,255,255,0.68)"
           />
 
-          {/* Upright colorblind symbol */}
+          {/* Upright colorblind symbol matched to BallTubeSvg proportions */}
           {showColorSymbols && (
             <text
               x="20"
-              y="24.8"
+              y="24.9"
               textAnchor="middle"
-              fontSize="13.5"
+              fontSize="13.6"
               fontWeight="700"
               fill="#ffffff"
-              stroke="rgba(8,12,30,0.68)"
-              strokeWidth="2.6"
+              stroke="rgba(8,12,30,0.65)"
+              strokeWidth="2.8"
               paintOrder="stroke"
             >
               {swatch.symbol}
@@ -218,5 +296,35 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
         </svg>
       </div>
     </div>
+  );
+};
+
+/**
+ * High-precision 60fps overlay animating one or more travelling glossy balls along
+ * curved Bézier arcs. Updates DOM transforms directly via requestAnimationFrame with
+ * zero per-frame React re-renders and responsive geometry tracking.
+ */
+export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
+  transfer = null,
+  transfers,
+  boardRef,
+  showColorSymbols,
+  onComplete,
+}) => {
+  const activeList = transfers ?? (transfer ? [transfer] : []);
+  if (activeList.length === 0) return null;
+
+  return (
+    <>
+      {activeList.map((item) => (
+        <BallTransferItem
+          key={item.id}
+          transfer={item}
+          boardRef={boardRef}
+          showColorSymbols={showColorSymbols}
+          onComplete={onComplete}
+        />
+      ))}
+    </>
   );
 };
