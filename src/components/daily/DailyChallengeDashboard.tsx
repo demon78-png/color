@@ -161,9 +161,12 @@ export const DailyChallengeDashboard: React.FC<DailyChallengeDashboardProps> = (
       >
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full blur-3xl opacity-20 ${
-            isWater ? 'bg-sky-400' : 'bg-purple-400'
-          }`}
+          className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full"
+          style={{
+            background: isWater
+              ? 'radial-gradient(closest-side, rgba(56, 189, 248, 0.22), transparent 74%)'
+              : 'radial-gradient(closest-side, rgba(192, 132, 252, 0.22), transparent 74%)',
+          }}
         />
 
         <div className="relative flex flex-wrap items-center justify-between gap-2">

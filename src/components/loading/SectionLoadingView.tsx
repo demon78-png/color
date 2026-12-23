@@ -38,7 +38,11 @@ export const SectionLoadingView: React.FC<SectionLoadingViewProps> = ({
       data-testid="section-loading-view"
       data-loading-screen={screen}
     >
-      <div className="glass-panel rounded-3xl w-full max-w-sm px-6 py-6 flex flex-col items-center text-center gap-4">
+      <div
+        className={`glass-panel rounded-3xl w-full max-w-sm px-6 py-6 flex flex-col items-center text-center gap-4 ${
+          shouldAnimate ? 'animate-screen-enter' : ''
+        }`}
+      >
         <LoadingArtwork
           accent={meta.accent}
           size="compact"

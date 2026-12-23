@@ -856,6 +856,7 @@ export default function App() {
         open={showWelcomeModal}
         defaultMode={profile.activeMode}
         colorblindLabels={profile.settings.colorblindLabels}
+        reducedMotion={effectiveReducedMotion}
         isReplay={replayWelcomeOpen}
         onStartMode={handleStartFromWelcome}
         onSkip={handleSkipWelcome}

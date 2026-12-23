@@ -12,6 +12,7 @@ interface WelcomeOnboardingModalProps {
   open: boolean;
   defaultMode: GameMode;
   colorblindLabels: boolean;
+  reducedMotion?: boolean;
   isReplay?: boolean;
   onStartMode: (mode: GameMode, withTutorial: boolean) => void;
   onSkip: () => void;
@@ -21,6 +22,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
   open,
   defaultMode,
   colorblindLabels,
+  reducedMotion = false,
   isReplay = false,
   onStartMode,
   onSkip,
@@ -31,6 +33,7 @@ export const WelcomeOnboardingModal: React.FC<WelcomeOnboardingModalProps> = ({
       title="Welcome to Color Sorting Game"
       subtitle="1,000 handcrafted spatial puzzles across two relaxing modes"
       maxWidthClass="max-w-xl"
+      reducedMotion={reducedMotion}
       onClose={onSkip}
     >
       <div className="space-y-3 sm:space-y-4" data-testid="welcome-onboarding-modal">

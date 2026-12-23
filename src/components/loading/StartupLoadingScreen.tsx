@@ -44,7 +44,11 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
       className="app-backdrop min-h-[100dvh] w-full flex flex-col items-center justify-center px-5 py-8 safe-area-shell text-slate-100"
       data-testid="startup-loading-screen"
     >
-      <div className="glass-panel rounded-3xl w-full max-w-md px-6 py-7 sm:px-8 sm:py-9 flex flex-col items-center text-center gap-5 sm:gap-6">
+      <div
+        className={`glass-panel rounded-3xl w-full max-w-md px-6 py-7 sm:px-8 sm:py-9 flex flex-col items-center text-center gap-5 sm:gap-6 ${
+          shouldAnimate ? 'animate-screen-enter' : ''
+        }`}
+      >
         <div className="flex flex-col items-center gap-2">
           <AppLogo size="md" />
           <p className="text-xs sm:text-sm text-slate-300/85 max-w-xs leading-relaxed">

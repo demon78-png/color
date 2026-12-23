@@ -328,6 +328,21 @@
   animation: backdrop-exit 180ms ease-in 1 forwards;
 }
 
+@keyframes tutorial-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-tutorial-step {
+  animation: tutorial-step-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) 1;
+}
+
 @keyframes star-pop {
   0% {
     opacity: 0;

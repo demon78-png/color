@@ -23,21 +23,22 @@ export const LoadingArtwork: React.FC<LoadingArtworkProps> = ({
       ? 'h-16 w-auto'
       : 'h-24 sm:h-28 w-auto';
 
-  const glowClass =
+  const glowGradient =
     accent === 'cyan'
-      ? 'bg-sky-500/20'
+      ? 'radial-gradient(closest-side, rgba(14, 165, 233, 0.28), transparent 76%)'
       : accent === 'violet'
-        ? 'bg-purple-500/22'
+        ? 'radial-gradient(closest-side, rgba(168, 85, 247, 0.30), transparent 76%)'
         : accent === 'amber'
-          ? 'bg-amber-400/18'
+          ? 'radial-gradient(closest-side, rgba(251, 191, 36, 0.24), transparent 76%)'
           : accent === 'emerald'
-            ? 'bg-emerald-400/18'
-            : 'bg-indigo-500/22';
+            ? 'radial-gradient(closest-side, rgba(52, 211, 153, 0.24), transparent 76%)'
+            : 'radial-gradient(closest-side, rgba(99, 102, 241, 0.28), transparent 76%)';
 
   return (
     <div className="relative flex items-center justify-center select-none" aria-hidden="true">
       <div
-        className={`absolute inset-x-4 inset-y-2 rounded-full blur-2xl pointer-events-none ${glowClass}`}
+        className="absolute -inset-6 rounded-full pointer-events-none"
+        style={{ background: glowGradient }}
       />
       <div className={`relative flex items-end gap-3.5 sm:gap-5 ${dims}`}>
         {showBottle && (

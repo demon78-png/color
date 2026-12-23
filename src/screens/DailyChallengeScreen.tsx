@@ -43,6 +43,7 @@ import {
   getActionAvailabilityInfo,
   getValidBallDestinationIndices,
   getValidWaterDestinationIndices,
+  shouldClearAnimationToken,
 } from '../game/shared/gameplayFeedback';
 import {
   addExtraTube,
@@ -267,6 +268,9 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const animKeyRef = useRef<number>(0);
   const animTokenRef = useRef<number>(0);
   const ballMoveTokenRef = useRef<number>(0);
+  const invalidTokenRef = useRef<number>(0);
+  const completeTokenRef = useRef<number>(0);
+  const victoryTokenRef = useRef<number>(0);
   const purchaseInFlightRef = useRef<boolean>(false);
   const recordedWinRef = useRef<boolean>(false);
   const waterHintCacheRef = useRef<HintMoveCache<WaterSortMove>>(new HintMoveCache(32));
@@ -368,6 +372,9 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const clearTransientTimers = useCallback(() => {
     clearPourTimers();
     clearBallTransferTimers();
+    invalidTokenRef.current += 1;
+    completeTokenRef.current += 1;
+    victoryTokenRef.current += 1;
     if (invalidTimerRef.current !== null) {
       window.clearTimeout(invalidTimerRef.current);
       invalidTimerRef.current = null;
@@ -411,7 +418,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   }, []);
 
   useEffect(() => {
-    if (paused) {
+    if (paused || viewMode === 'dashboard') {
       clearTransientTimers();
       setPouringMove(null);
       setActivePours([]);
@@ -420,7 +427,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       setInvalidContainerIndex(null);
       setJustCompletedIndex(null);
     }
-  }, [clearTransientTimers, paused]);
+  }, [clearTransientTimers, paused, viewMode]);
 
   const rolloverToDateKey = useCallback(
     (nextDateKey: string, overrideNote?: string) => {
@@ -681,8 +688,11 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         if (victoryTimerRef.current !== null) {
           window.clearTimeout(victoryTimerRef.current);
         }
+        const errVictoryToken = (victoryTokenRef.current += 1);
         victoryTimerRef.current = window.setTimeout(
           () => {
+            if (!shouldClearAnimationToken(victoryTokenRef.current, errVictoryToken)) return;
+            victoryTimerRef.current = null;
             setVictoryOpen(true);
           },
           reducedMotion ? 20 : (delayMs ?? 240),
@@ -703,8 +713,11 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
       if (victoryTimerRef.current !== null) {
         window.clearTimeout(victoryTimerRef.current);
       }
+      const victoryToken = (victoryTokenRef.current += 1);
       victoryTimerRef.current = window.setTimeout(
         () => {
+          if (!shouldClearAnimationToken(victoryTokenRef.current, victoryToken)) return;
+          victoryTimerRef.current = null;
           soundService.play('victory');
           setVictoryOpen(true);
         },
@@ -754,8 +767,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setWaterState(result.state);
         setInvalidContainerIndex(bottleIndex);
         if (invalidTimerRef.current !== null) window.clearTimeout(invalidTimerRef.current);
+        const invalidToken = (invalidTokenRef.current += 1);
         invalidTimerRef.current = window.setTimeout(
-          () => setInvalidContainerIndex(null),
+          () => {
+            if (!shouldClearAnimationToken(invalidTokenRef.current, invalidToken)) return;
+            invalidTimerRef.current = null;
+            setInvalidContainerIndex(null);
+          },
           reducedMotion ? 80 : 280,
         );
         setStatusNote(formatInvalidPourMessage(result.reason));
@@ -824,8 +842,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             if (!reducedMotion) {
               setJustCompletedIndex(move.toIndex);
               if (completeTimerRef.current !== null) window.clearTimeout(completeTimerRef.current);
+              const completeToken = (completeTokenRef.current += 1);
               completeTimerRef.current = window.setTimeout(
-                () => setJustCompletedIndex(null),
+                () => {
+                  if (!shouldClearAnimationToken(completeTokenRef.current, completeToken)) return;
+                  completeTimerRef.current = null;
+                  setJustCompletedIndex(null);
+                },
                 Math.max(420, durationMs),
               );
             }
@@ -872,8 +895,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         setBallState(result.state);
         setInvalidContainerIndex(tubeIndex);
         if (invalidTimerRef.current !== null) window.clearTimeout(invalidTimerRef.current);
+        const invalidToken = (invalidTokenRef.current += 1);
         invalidTimerRef.current = window.setTimeout(
-          () => setInvalidContainerIndex(null),
+          () => {
+            if (!shouldClearAnimationToken(invalidTokenRef.current, invalidToken)) return;
+            invalidTimerRef.current = null;
+            setInvalidContainerIndex(null);
+          },
           reducedMotion ? 80 : 280,
         );
         setStatusNote(formatInvalidBallMoveMessage(result.reason));
@@ -939,8 +967,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
             if (!reducedMotion) {
               setJustCompletedIndex(move.toIndex);
               if (completeTimerRef.current !== null) window.clearTimeout(completeTimerRef.current);
+              const completeToken = (completeTokenRef.current += 1);
               completeTimerRef.current = window.setTimeout(
-                () => setJustCompletedIndex(null),
+                () => {
+                  if (!shouldClearAnimationToken(completeTokenRef.current, completeToken)) return;
+                  completeTimerRef.current = null;
+                  setJustCompletedIndex(null);
+                },
                 Math.max(420, durationMs),
               );
             }

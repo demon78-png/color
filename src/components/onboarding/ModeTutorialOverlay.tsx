@@ -16,6 +16,10 @@ import {
   MODE_TUTORIALS,
   type TutorialStepDefinition,
 } from '../../onboarding/onboardingConfig';
+import {
+  buildTutorialStepAnnouncement,
+  resolveTutorialKeyboardStepAction,
+} from '../../onboarding/tutorialAccessibility';
 import type { GameMode } from '../../types/game';
 import { BallTubeSvg } from '../ball-sort/BallTubeSvg';
 import { GameButton } from '../shared/GameButton';
@@ -206,12 +210,40 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
   const currentStep = definition.steps[Math.min(stepIndex, totalSteps - 1)];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex >= totalSteps - 1;
+  const stepAnnouncement = buildTutorialStepAnnouncement({
+    modeTitle: definition.title,
+    stepIndex,
+    totalSteps,
+    stepTitle: currentStep.title,
+    stepDescription: currentStep.description,
+    isReplay,
+  });
 
   useEffect(() => {
     if (open) {
       setStepIndex(0);
     }
   }, [open, mode]);
+
+  // Keep focus safely inside active controls when Back becomes disabled or Next turns into Finish
+  useEffect(() => {
+    if (!open) return;
+    const dialogEl = panelRef.current;
+    if (!dialogEl) return;
+    const active = document.activeElement as HTMLElement | null;
+    const lostFocus =
+      !active || active === document.body || !dialogEl.contains(active);
+    const activeDisabled =
+      active instanceof HTMLButtonElement && active.disabled;
+    if (lostFocus || activeDisabled) {
+      const target = isLastStep
+        ? dialogEl.querySelector<HTMLButtonElement>('[data-testid="tutorial-finish-btn"]') ??
+          dialogEl.querySelector<HTMLButtonElement>('[data-testid="tutorial-next-btn"]')
+        : dialogEl.querySelector<HTMLButtonElement>('[data-testid="tutorial-next-btn"]') ??
+          dialogEl.querySelector<HTMLButtonElement>('[data-testid="tutorial-finish-btn"]');
+      (target ?? dialogEl).focus({ preventScroll: true });
+    }
+  }, [open, stepIndex, isLastStep]);
 
   useEffect(() => {
     if (!open) return;
@@ -239,6 +271,38 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
         event.preventDefault();
         event.stopPropagation();
         onSkipRef.current();
+        return;
+      }
+
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        const action = resolveTutorialKeyboardStepAction({
+          key: event.key,
+          stepIndex,
+          totalSteps,
+          altKey: event.altKey,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+        });
+        if (action === 'next') {
+          event.preventDefault();
+          soundService.play('tap');
+          setStepIndex((prev) => Math.min(totalSteps - 1, prev + 1));
+        } else if (action === 'prev') {
+          event.preventDefault();
+          soundService.play('tap');
+          setStepIndex((prev) => Math.max(0, prev - 1));
+        }
         return;
       }
 
@@ -288,7 +352,7 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
         previousEl.focus({ preventScroll: true });
       }
     };
-  }, [open, modalInstanceId]);
+  }, [open, modalInstanceId, stepIndex, totalSteps]);
 
   if (!open) return null;
 
@@ -359,41 +423,58 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
           </button>
         </div>
 
-        <div className="space-y-3.5">
-          <TutorialVisualPreview
-            mode={mode}
-            step={currentStep}
-            colorblindLabels={colorblindLabels}
-          />
+        <span
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="tutorial-step-announcement"
+        >
+          {stepAnnouncement}
+        </span>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                {currentStep.accentBadge}
-              </span>
-              {currentStep.highlightControls && currentStep.highlightControls.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {currentStep.highlightControls.map((ctrl) => (
-                    <span
-                      key={ctrl}
-                      className="px-2 py-0.5 rounded-md bg-white/8 border border-white/12 text-[11px] font-medium text-slate-200"
-                    >
-                      {ctrl}
-                    </span>
-                  ))}
-                </div>
+        <div className="space-y-3.5">
+          <div
+            key={currentStep.id}
+            data-testid="tutorial-step-body"
+            data-reduced-motion={reducedMotion ? 'true' : 'false'}
+            className={`space-y-3.5 ${reducedMotion ? '' : 'animate-tutorial-step'}`}
+          >
+            <TutorialVisualPreview
+              mode={mode}
+              step={currentStep}
+              colorblindLabels={colorblindLabels}
+            />
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+                  {currentStep.accentBadge}
+                </span>
+                {currentStep.highlightControls && currentStep.highlightControls.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {currentStep.highlightControls.map((ctrl) => (
+                      <span
+                        key={ctrl}
+                        className="px-2 py-0.5 rounded-md bg-white/8 border border-white/12 text-[11px] font-medium text-slate-200"
+                      >
+                        {ctrl}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <p className="text-sm text-slate-200 leading-relaxed">
+                {currentStep.description}
+              </p>
+
+              {currentStep.tip && (
+                <p className="text-xs text-slate-300/80 rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2 leading-relaxed">
+                  Tip: {currentStep.tip}
+                </p>
               )}
             </div>
-
-            <p className="text-sm text-slate-200 leading-relaxed">
-              {currentStep.description}
-            </p>
-
-            {currentStep.tip && (
-              <p className="text-xs text-slate-300/80 rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2 leading-relaxed">
-                Tip: {currentStep.tip}
-              </p>
-            )}
           </div>
 
           {/* Step indicators */}
