@@ -4,6 +4,7 @@ import {
   buildActionDockAriaLabel,
   computeProgressBarMetrics,
   resolveEffectiveReducedMotion,
+  resolveEffectiveReducedMotionWithOverride,
 } from './a11yPreferences.ts';
 
 test('resolveEffectiveReducedMotion honors both in-app setting and OS preference', () => {
@@ -11,6 +12,15 @@ test('resolveEffectiveReducedMotion honors both in-app setting and OS preference
   assert.equal(resolveEffectiveReducedMotion(true, false), true);
   assert.equal(resolveEffectiveReducedMotion(false, true), true);
   assert.equal(resolveEffectiveReducedMotion(true, true), true);
+});
+
+test('resolveEffectiveReducedMotionWithOverride honors explicit opt-in while keeping in-app Reduced Motion highest priority', () => {
+  assert.equal(resolveEffectiveReducedMotionWithOverride(false, false, false), false);
+  assert.equal(resolveEffectiveReducedMotionWithOverride(false, true, false), true);
+  assert.equal(resolveEffectiveReducedMotionWithOverride(false, true, true), false);
+  // In-app Reduced Motion toggle always wins over override
+  assert.equal(resolveEffectiveReducedMotionWithOverride(true, false, true), true);
+  assert.equal(resolveEffectiveReducedMotionWithOverride(true, true, true), true);
 });
 
 test('computeProgressBarMetrics clamps values, guards invalid max, and trims valueText', () => {

@@ -10,6 +10,7 @@ import {
   computeBallTransferDurationFromRects,
   computeBallTransferDurationMs,
   computeBallTransferFrame,
+  computeBoardLocalScale,
   computeWaterPourDurationMs,
   computeWaterPourFrame,
   computeWaterVictoryDelayMs,
@@ -21,6 +22,7 @@ import {
   MAX_CONCURRENT_WATER_POURS,
   resolveNextBallTransfers,
   resolveNextWaterPours,
+  toBoardLocalRect,
   WATER_POUR_MAX_DURATION_MS,
   WATER_POUR_MIN_DURATION_MS,
   type ActiveBallTransfer,
@@ -500,4 +502,68 @@ test('duration, clamp01, and wavy meniscus helpers stay bounded and deterministi
   const path = buildWavyMeniscusPath(16, 80, 100, 3, 0.5, 6);
   assert.ok(path.startsWith('M 16.0 '));
   assert.ok(path.includes(' Q '));
+});
+
+test('computeBoardLocalScale and toBoardLocalRect eliminate double-scaling under desktop CSS zoom while preserving unscaled parity', () => {
+  const layoutW = 768;
+  const layoutH = 260;
+
+  // Unzoomed / mobile: exact 1:1 parity
+  const unzoomedBoard = { left: 100, top: 200, width: layoutW, height: layoutH };
+  const unzoomedBottle = { left: 260, top: 224, width: 88, height: 174 };
+  assert.deepEqual(computeBoardLocalScale(unzoomedBoard, layoutW, layoutH), {
+    scaleX: 1,
+    scaleY: 1,
+  });
+  assert.deepEqual(toBoardLocalRect(unzoomedBoard, unzoomedBottle, layoutW, layoutH), {
+    left: 160,
+    top: 24,
+    width: 88,
+    height: 174,
+  });
+
+  // Sub-pixel rounding noise collapses cleanly to exact 1.0
+  const subpixelBoard = { left: 0, top: 0, width: layoutW + 0.4, height: layoutH - 0.3 };
+  assert.deepEqual(computeBoardLocalScale(subpixelBoard, layoutW, layoutH), {
+    scaleX: 1,
+    scaleY: 1,
+  });
+
+  // Desktop CSS zoom (1.25x, 1.5x) and zoom-out (0.8x): recovers exact board-local layout coords
+  for (const zoom of [0.8, 1.25, 1.5]) {
+    const zoomedBoard = {
+      left: 100 * zoom,
+      top: 200 * zoom,
+      width: layoutW * zoom,
+      height: layoutH * zoom,
+    };
+    const zoomedBottle = {
+      left: (100 + 160) * zoom,
+      top: (200 + 24) * zoom,
+      width: 88 * zoom,
+      height: 174 * zoom,
+    };
+    const scale = computeBoardLocalScale(zoomedBoard, layoutW, layoutH);
+    assert.ok(Math.abs(scale.scaleX - zoom) < 1e-6);
+    assert.ok(Math.abs(scale.scaleY - zoom) < 1e-6);
+
+    const local = toBoardLocalRect(zoomedBoard, zoomedBottle, layoutW, layoutH);
+    assert.ok(local !== null);
+    assert.ok(Math.abs(local.left - 160) < 1e-6);
+    assert.ok(Math.abs(local.top - 24) < 1e-6);
+    assert.ok(Math.abs(local.width - 88) < 1e-6);
+    assert.ok(Math.abs(local.height - 174) < 1e-6);
+  }
+
+  // Invalid or missing layout dimensions fall back safely to { 1, 1 } and reject invalid rects
+  assert.deepEqual(computeBoardLocalScale(unzoomedBoard, 0, layoutH), {
+    scaleX: 1,
+    scaleY: 1,
+  });
+  assert.deepEqual(computeBoardLocalScale(unzoomedBoard, Number.NaN, -10), {
+    scaleX: 1,
+    scaleY: 1,
+  });
+  assert.equal(toBoardLocalRect(null, unzoomedBottle, layoutW, layoutH), null);
+  assert.equal(toBoardLocalRect(unzoomedBoard, { left: 0, top: 0, width: 0, height: 100 }, layoutW, layoutH), null);
 });

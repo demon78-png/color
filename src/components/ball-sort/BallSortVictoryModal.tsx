@@ -1,7 +1,11 @@
 import React, { useMemo } from 'react';
 import { ArrowRight, Award, Clock, Coins, Grid3X3, Heart, Home, RotateCcw, ShieldCheck, Sparkles, Star, Trophy } from 'lucide-react';
 import type { AchievementDefinition } from '../../achievements/achievementDefinitions';
-import { resolveVictoryCelebration } from '../../game/shared/victoryCelebrations';
+import {
+  buildVictoryRevealSchedule,
+  resolveVictoryCelebration,
+} from '../../game/shared/victoryCelebrations';
+import { useAnimatedCountUp } from '../../hooks/useAnimatedCountUp';
 import type { LevelStarRating } from '../../types/level';
 import { formatDurationSeconds } from '../../utils/format';
 import { VictoryCelebrationOverlay } from '../game/VictoryCelebrationOverlay';
@@ -106,6 +110,36 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
     ],
   );
 
+  const reveal = useMemo(
+    () => buildVictoryRevealSchedule(celebration),
+    [celebration],
+  );
+
+  const coinsLabelRef = useAnimatedCountUp<HTMLSpanElement>({
+    target: coinsAwarded,
+    active: open,
+    startDelayMs: reveal.coinCountUpStartMs,
+    durationMs: reveal.coinCountUpDurationMs,
+    reducedMotion: !celebration.enableAnimations,
+    format: (v) => `+${v} Coins`,
+  });
+
+  const xpLabelRef = useAnimatedCountUp<HTMLSpanElement>({
+    target: xpAwarded,
+    active: open,
+    startDelayMs: reveal.xpCountUpStartMs,
+    durationMs: reveal.xpCountUpDurationMs,
+    reducedMotion: !celebration.enableAnimations,
+    format: (v) => `+${v} XP`,
+  });
+
+  const coinsBreakdown =
+    firstClearCoinsAwarded > 0 && starBonusCoinsAwarded > 0
+      ? ` (${firstClearCoinsAwarded} Clear + ${starBonusCoinsAwarded} Star Bonus)`
+      : firstClearCoinsAwarded > 0
+        ? ' (First Clear)'
+        : ' (Star Bonus)';
+
   const badgeToneClass =
     celebration.tier === 'perfect'
       ? 'bg-amber-950/80 border-amber-300/55 text-amber-100 backdrop-blur-sm'
@@ -121,6 +155,8 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
       title={`Level ${levelNumber} Complete`}
       subtitle="Every tube sorted cleanly"
       maxWidthClass="max-w-[460px]"
+      animateExit
+      reducedMotion={!celebration.enableAnimations}
       backdropOverlay={open ? <VictoryCelebrationOverlay plan={celebration} /> : undefined}
       onClose={onDismiss ?? onReplay}
     >
@@ -134,6 +170,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           {celebration.headlineBadge && (
             <div
               data-testid="ball-victory-celebration-headline"
+              style={
+                celebration.enableAnimations
+                  ? { animationDelay: `${reveal.headlineMs}ms` }
+                  : undefined
+              }
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider shadow-sm ${badgeToneClass} ${
                 celebration.enableAnimations ? 'animate-victory-badge-enter' : ''
               }`}
@@ -146,6 +187,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           <div className="relative flex items-center justify-center my-0.5">
             <span
               aria-hidden="true"
+              style={
+                celebration.enableAnimations
+                  ? { animationDelay: `${reveal.trophyMs}ms` }
+                  : undefined
+              }
               className={`absolute inset-0 rounded-2xl border ${celebration.accentRingClass} ${
                 celebration.enableAnimations ? 'animate-victory-ring' : 'scale-115 opacity-55'
               }`}
@@ -172,12 +218,12 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
                   key={s}
                   style={
                     earned && celebration.enableAnimations
-                      ? { animationDelay: `${(s - 1) * 90}ms` }
+                      ? { animationDelay: `${reveal.starBaseMs + (s - 1) * reveal.starStepMs}ms` }
                       : undefined
                   }
                   className={`w-8 h-8 ${
                     earned
-                      ? `${celebration.enableAnimations ? 'animate-star-pop' : ''} text-amber-300 fill-amber-300 drop-shadow-[0_0_12px_rgba(252,211,77,0.5)]`
+                      ? `${celebration.enableAnimations ? 'animate-star-pop' : ''} text-amber-300 fill-amber-300`
                       : 'text-slate-500/45'
                   }`}
                 />
@@ -188,25 +234,40 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           {(coinsAwarded > 0 || xpAwarded > 0) && (
             <div className="flex flex-wrap items-center justify-center gap-2">
               {coinsAwarded > 0 && (
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-950/78 backdrop-blur-sm border border-amber-300/35 text-amber-200 text-xs font-semibold">
-                  <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>
-                    +{coinsAwarded} Coins
-                    {firstClearCoinsAwarded > 0 && starBonusCoinsAwarded > 0
-                      ? ` (${firstClearCoinsAwarded} Clear + ${starBonusCoinsAwarded} Star Bonus)`
-                      : firstClearCoinsAwarded > 0
-                        ? ' (First Clear)'
-                        : ' (Star Bonus)'}
+                <div
+                  data-testid="ball-victory-coins"
+                  aria-label={`+${coinsAwarded} Coins${coinsBreakdown}`}
+                  style={
+                    celebration.enableAnimations
+                      ? { animationDelay: `${reveal.coinsMs}ms` }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-950/78 backdrop-blur-sm border border-amber-300/35 text-amber-200 text-xs font-semibold font-mono-num ${
+                    celebration.enableAnimations ? 'animate-victory-badge-enter' : ''
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <span aria-hidden="true">
+                    <span ref={coinsLabelRef}>+{coinsAwarded} Coins</span>
+                    {coinsBreakdown}
                   </span>
                 </div>
               )}
               {xpAwarded > 0 && (
                 <div
                   data-testid="ball-victory-xp"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/78 backdrop-blur-sm border border-purple-300/35 text-purple-100 text-xs font-semibold font-mono-num"
+                  aria-label={`+${xpAwarded} XP${leveledUp && currentLevel ? ` · Level Up to Level ${currentLevel}` : ''}`}
+                  style={
+                    celebration.enableAnimations
+                      ? { animationDelay: `${reveal.xpMs}ms` }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/78 backdrop-blur-sm border border-purple-300/35 text-purple-100 text-xs font-semibold font-mono-num ${
+                    celebration.enableAnimations ? 'animate-victory-badge-enter' : ''
+                  }`}
                 >
-                  <span>
-                    +{xpAwarded} XP
+                  <span aria-hidden="true">
+                    <span ref={xpLabelRef}>+{xpAwarded} XP</span>
                     {leveledUp && currentLevel ? ` · Level Up → Lv. ${currentLevel}!` : ''}
                   </span>
                 </div>
@@ -217,6 +278,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           {celebration.showAchievementBanner && celebration.achievementSummary && (
             <div
               data-testid="ball-victory-achievements-unlocked"
+              style={
+                celebration.enableAnimations
+                  ? { animationDelay: `${reveal.achievementMs}ms` }
+                  : undefined
+              }
               className={`w-full rounded-2xl bg-purple-950/65 backdrop-blur-sm border border-purple-300/40 px-3 py-2 flex items-center justify-center gap-2 text-xs text-purple-100 leading-snug ${
                 celebration.enableAnimations
                   ? 'victory-card-shimmer animate-victory-badge-enter'
@@ -238,6 +304,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           <div
             role="status"
             data-testid="ball-victory-perfect-badge"
+            style={
+              celebration.enableAnimations
+                ? { animationDelay: `${reveal.perfectMs}ms` }
+                : undefined
+            }
             className={`w-full rounded-2xl bg-amber-950/60 backdrop-blur-sm border border-amber-300/50 px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-amber-100 leading-snug ${
               celebration.enableAnimations
                 ? 'victory-card-shimmer animate-victory-badge-enter'
@@ -255,6 +326,11 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
           <div
             role="status"
             data-testid="ball-victory-personal-record"
+            style={
+              celebration.enableAnimations
+                ? { animationDelay: `${reveal.recordMs}ms` }
+                : undefined
+            }
             className={`w-full rounded-2xl bg-emerald-950/60 backdrop-blur-sm border border-emerald-300/45 px-3 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-emerald-100 leading-snug ${
               celebration.enableAnimations
                 ? 'victory-card-shimmer animate-victory-badge-enter'

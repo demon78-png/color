@@ -27,7 +27,7 @@ import { ModalDialog } from '../components/shared/ModalDialog';
 import { PWAInstallButton } from '../components/shared/PWAInstallButton';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
 import type { SaveConflictInfo } from '../hooks/useGameSave';
-import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
+import { useMotionPreference } from '../hooks/useEffectiveReducedMotion';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   getCosmeticLookups,
@@ -101,7 +101,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onResolveConflictKeepCurrent,
 }) => {
   const isOnline = useOnlineStatus();
-  const systemReducedMotion = useEffectiveReducedMotion(false);
+  const {
+    systemReducedMotion,
+    allowMotionOverride,
+    setAllowMotionOverride,
+  } = useMotionPreference(profile.settings.reducedMotion);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [tutorialResetNote, setTutorialResetNote] = useState<string | null>(null);
@@ -177,7 +181,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       key: 'reducedMotion',
       label: 'Reduced Motion',
       description: systemReducedMotion
-        ? 'Animations are currently turned off by your device or browser’s Reduced Motion setting.'
+        ? allowMotionOverride && !profile.settings.reducedMotion
+          ? 'Your device prefers Reduced Motion, but gameplay animations are enabled for this app.'
+          : 'Animations are currently turned off by your device or browser’s Reduced Motion setting.'
         : 'Minimize non-essential transitions and motion effects.',
       icon: <RotateCcw className="w-5 h-5 text-slate-300" />,
       testId: 'toggle-reducedMotion',
@@ -392,6 +398,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         {hapticFeedbackNote}
                       </p>
                     )}
+                    {row.key === 'reducedMotion' &&
+                      systemReducedMotion &&
+                      !profile.settings.reducedMotion && (
+                        <button
+                          type="button"
+                          data-testid="settings-motion-override-btn"
+                          onClick={() => {
+                            setAllowMotionOverride(!allowMotionOverride);
+                            soundService.play('tap');
+                          }}
+                          className="mt-1 inline-flex items-center min-h-[36px] px-2.5 -ml-2.5 rounded-lg text-xs font-semibold text-amber-200 hover:text-white hover:bg-white/8 underline underline-offset-4 cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        >
+                          {allowMotionOverride
+                            ? 'Follow device Reduced Motion setting'
+                            : 'Play animations anyway'}
+                        </button>
+                      )}
                   </div>
                 </div>
 

@@ -11,6 +11,7 @@ import { ModeTutorialOverlay } from '../components/onboarding/ModeTutorialOverla
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
+import { ReducedMotionNotice } from '../components/shared/ReducedMotionNotice';
 import { shouldAutoOpenModeTutorial } from '../onboarding/onboardingConfig';
 import type { BoosterConsumeResult } from '../economy/boosterService';
 import {
@@ -1234,6 +1235,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
               <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
+              <ReducedMotionNotice settingReducedMotion={profile.settings.reducedMotion} />
               {gameState.isCompleted && !victoryOpen && (
                 <div className="pt-3 flex justify-center">
                   <GameButton variant="violet" onClick={() => setVictoryOpen(true)}>

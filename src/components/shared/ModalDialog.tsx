@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { MODAL_EXIT_DURATION_MS } from '../../game/shared/victoryCelebrations';
 import { IconButton } from './IconButton';
 import {
   canRestoreFocusTo,
@@ -16,6 +17,8 @@ interface ModalDialogProps {
   subtitle?: string;
   maxWidthClass?: string;
   backdropOverlay?: React.ReactNode;
+  animateExit?: boolean;
+  reducedMotion?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -26,6 +29,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   subtitle,
   maxWidthClass = 'max-w-md',
   backdropOverlay,
+  animateExit = false,
+  reducedMotion = false,
   onClose,
   children,
 }) => {
@@ -33,8 +38,59 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
   const modalInstanceId = useId();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  const [rendered, setRendered] = useState(open);
+  const [exiting, setExiting] = useState(false);
+
+  useEffect(() => {
+    if (exitTimerRef.current !== null) {
+      window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = null;
+    }
+
+    if (open) {
+      setRendered(true);
+      setExiting(false);
+      return;
+    }
+
+    if (!rendered) {
+      return;
+    }
+
+    if (!animateExit || reducedMotion) {
+      setExiting(false);
+      setRendered(false);
+      return;
+    }
+
+    setExiting(true);
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null;
+      setExiting(false);
+      setRendered(false);
+    }, MODAL_EXIT_DURATION_MS);
+
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, [open, animateExit, reducedMotion, rendered]);
+
+  // Ensure exit timer is always cleared on unmount
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -113,13 +169,19 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
     };
   }, [open, modalInstanceId]);
 
-  if (!open) return null;
+  if (!open && !rendered) return null;
+
+  const isClosing = !open && exiting;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/80 backdrop-blur-sm overflow-y-auto overscroll-y-contain"
+      aria-hidden={isClosing ? 'true' : undefined}
+      data-modal-exiting={isClosing ? 'true' : 'false'}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#040714]/80 backdrop-blur-sm overflow-y-auto overscroll-y-contain ${
+        isClosing ? 'pointer-events-none animate-backdrop-exit' : ''
+      }`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!isClosing && event.target === event.currentTarget) {
           onCloseRef.current();
         }
       }}
@@ -127,12 +189,18 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isClosing ? undefined : 'true'}
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative w-full ${maxWidthClass} glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl animate-modal-enter my-auto focus:outline-none`}
+        className={`relative w-full ${maxWidthClass} glass-panel rounded-3xl p-5 sm:p-7 shadow-2xl my-auto focus:outline-none ${
+          isClosing
+            ? 'animate-modal-exit'
+            : reducedMotion
+              ? ''
+              : 'animate-modal-enter'
+        }`}
       >
-        {backdropOverlay}
+        {open ? backdropOverlay : null}
         <div className="relative z-10">
           <div className="flex items-start justify-between gap-4 mb-5">
             <div className="min-w-0">
@@ -146,7 +214,9 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
             <IconButton
               variant="subtle"
               size="sm"
-              onClick={() => onCloseRef.current()}
+              onClick={() => {
+                if (!isClosing) onCloseRef.current();
+              }}
               aria-label="Close modal"
             >
               <X className="w-5 h-5" />

@@ -112,6 +112,70 @@ export function isValidRect2D(rect: Rect2D | null | undefined): rect is Rect2D {
   );
 }
 
+export interface LocalScale2D {
+  scaleX: number;
+  scaleY: number;
+}
+
+/**
+ * Computes the visual-to-layout scale ratio applied to a board container (for example
+ * under desktop CSS `zoom` or a transformed ancestor). Returns `{ 1, 1 }` when unscaled
+ * or if layout dimensions are unavailable, keeping mobile coordinates bit-for-bit identical.
+ */
+export function computeBoardLocalScale(
+  boardVisualRect: Rect2D | null | undefined,
+  boardLayoutWidth: number,
+  boardLayoutHeight: number,
+): LocalScale2D {
+  if (
+    !isValidRect2D(boardVisualRect) ||
+    !Number.isFinite(boardLayoutWidth) ||
+    !Number.isFinite(boardLayoutHeight) ||
+    boardLayoutWidth <= 0 ||
+    boardLayoutHeight <= 0
+  ) {
+    return { scaleX: 1, scaleY: 1 };
+  }
+  const scaleX = boardVisualRect.width / boardLayoutWidth;
+  const scaleY = boardVisualRect.height / boardLayoutHeight;
+  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY) || scaleX <= 0 || scaleY <= 0) {
+    return { scaleX: 1, scaleY: 1 };
+  }
+  // Ignore sub-pixel rounding noise so unzoomed desktop and mobile layouts remain untouched.
+  return {
+    scaleX: Math.abs(scaleX - 1) < 0.005 ? 1 : scaleX,
+    scaleY: Math.abs(scaleY - 1) < 0.005 ? 1 : scaleY,
+  };
+}
+
+/**
+ * Converts a target element's viewport DOMRect into the board element's local CSS layout
+ * coordinate space, preventing double-scaling when a desktop browser or ancestor applies
+ * CSS `zoom` or a `transform: scale(...)`.
+ */
+export function toBoardLocalRect(
+  boardVisualRect: Rect2D | null | undefined,
+  targetVisualRect: Rect2D | null | undefined,
+  boardLayoutWidth: number,
+  boardLayoutHeight: number,
+): Rect2D | null {
+  if (!isValidRect2D(boardVisualRect) || !isValidRect2D(targetVisualRect)) {
+    return null;
+  }
+  const { scaleX, scaleY } = computeBoardLocalScale(
+    boardVisualRect,
+    boardLayoutWidth,
+    boardLayoutHeight,
+  );
+  const local: Rect2D = {
+    left: (targetVisualRect.left - boardVisualRect.left) / scaleX,
+    top: (targetVisualRect.top - boardVisualRect.top) / scaleY,
+    width: targetVisualRect.width / scaleX,
+    height: targetVisualRect.height / scaleY,
+  };
+  return isValidRect2D(local) ? local : null;
+}
+
 /**
  * Computes Euclidean pixel distance between the centers of two tube DOM rectangles.
  * Supports single-row, compact, mobile, and wrapped multi-row layouts safely.

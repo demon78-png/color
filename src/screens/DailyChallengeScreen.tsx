@@ -11,6 +11,7 @@ import {
   Pause,
   RotateCcw,
   Sparkles,
+  Star,
   Trophy,
   Volume2,
   VolumeX,
@@ -21,17 +22,20 @@ import { BallSortBoardPreview } from '../components/ball-sort/BallSortBoardPrevi
 import { DailyChallengeDashboard } from '../components/daily/DailyChallengeDashboard';
 import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
+import { VictoryCelebrationOverlay } from '../components/game/VictoryCelebrationOverlay';
 import { CoinDisplay } from '../components/shared/CoinDisplay';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
 import { hasOpenModal } from '../components/shared/modalFocus';
 import { ProgressBar } from '../components/shared/ProgressBar';
+import { ReducedMotionNotice } from '../components/shared/ReducedMotionNotice';
 import {
   WaterSortBoardPreview,
   type ActivePourAnimation,
 } from '../components/water-sort/WaterSortBoardPreview';
 import type { BoosterConsumeResult } from '../economy/boosterService';
+import { useAnimatedCountUp } from '../hooks/useAnimatedCountUp';
 import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
 import { DAILY_CHALLENGE_COIN_REWARD } from '../economy/economyConfig';
 import {
@@ -75,6 +79,10 @@ import {
   type ActiveWaterPourTransfer,
 } from '../game/shared/transferAnimation';
 import {
+  buildVictoryRevealSchedule,
+  resolveDailyVictoryCelebration,
+} from '../game/shared/victoryCelebrations';
+import {
   addExtraBottle,
   canAddExtraBottle,
   createInitialWaterSortState,
@@ -108,6 +116,7 @@ import {
   saveActiveBallRun,
   saveActiveWaterRun,
 } from '../storage/activeRunStorage';
+import { calculateStarsForMoves } from '../systems/profileManager';
 import type { BoosterId } from '../types/economy';
 import { PUZZLE_PALETTE } from '../types/game';
 import type { PlayerProfile } from '../types/profile';
@@ -282,6 +291,63 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   const extraContainersUsed = isWater
     ? waterState.extraBottlesAdded
     : ballState.extraTubesAdded;
+
+  const dailyDisplayStars = useMemo(
+    () => calculateStarsForMoves(currentMoves, dailyDef.parMoves),
+    [currentMoves, dailyDef.parMoves],
+  );
+
+  const dailyCelebration = useMemo(
+    () =>
+      resolveDailyVictoryCelebration({
+        mode: isWater ? 'water' : 'ball',
+        ok: victoryOutcome?.ok ?? true,
+        alreadyClaimedToday: Boolean(victoryOutcome?.alreadyClaimedToday),
+        starsEarned: dailyDisplayStars,
+        streakCount: victoryOutcome?.streakCount ?? challengeStatus.streakCount,
+        coinsAwarded: victoryOutcome?.coinsAwarded ?? 0,
+        xpAwarded: victoryOutcome?.xpAwarded ?? 0,
+        leveledUp: victoryOutcome?.leveledUp,
+        currentLevel: victoryOutcome?.currentLevel,
+        newlyUnlockedAchievements: victoryOutcome?.newlyUnlockedAchievements,
+        reducedMotion,
+      }),
+    [
+      challengeStatus.streakCount,
+      dailyDisplayStars,
+      isWater,
+      reducedMotion,
+      victoryOutcome,
+    ],
+  );
+
+  const dailyReveal = useMemo(
+    () => buildVictoryRevealSchedule(dailyCelebration),
+    [dailyCelebration],
+  );
+
+  const dailyCoinsAwarded = victoryOutcome?.coinsAwarded ?? 0;
+  const dailyXpAwarded = victoryOutcome?.xpAwarded ?? 0;
+  const dailyRewardFresh =
+    Boolean(victoryOutcome?.ok) && !victoryOutcome?.alreadyClaimedToday;
+
+  const dailyCoinsRef = useAnimatedCountUp<HTMLSpanElement>({
+    target: dailyCoinsAwarded,
+    active: victoryOpen && dailyRewardFresh,
+    startDelayMs: dailyReveal.coinCountUpStartMs,
+    durationMs: dailyReveal.coinCountUpDurationMs,
+    reducedMotion: !dailyCelebration.enableAnimations,
+    format: (v) => `+${v}`,
+  });
+
+  const dailyXpRef = useAnimatedCountUp<HTMLSpanElement>({
+    target: dailyXpAwarded,
+    active: victoryOpen && dailyRewardFresh,
+    startDelayMs: dailyReveal.xpCountUpStartMs,
+    durationMs: dailyReveal.xpCountUpDurationMs,
+    reducedMotion: !dailyCelebration.enableAnimations,
+    format: (v) => `+${v} XP`,
+  });
 
   const clearBallTransferTimers = useCallback(() => {
     ballMoveTokenRef.current += 1;
@@ -1622,6 +1688,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
             Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
           </p>
+          <ReducedMotionNotice settingReducedMotion={profile.settings.reducedMotion} />
 
           {currentCompleted && !victoryOpen && (
             <div className="pt-3 flex justify-center">
@@ -1757,26 +1824,117 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         open={victoryOpen}
         title={victoryOutcome && !victoryOutcome.ok ? 'Puzzle Solved (Sync Needed)' : 'Daily Challenge Solved!'}
         subtitle={`${dailyDef.dateKey} · ${isWater ? 'Water Sort' : 'Ball Sort'}`}
+        animateExit
+        reducedMotion={!dailyCelebration.enableAnimations}
+        backdropOverlay={victoryOpen ? <VictoryCelebrationOverlay plan={dailyCelebration} /> : undefined}
         onClose={() => setVictoryOpen(false)}
       >
         <div className="space-y-4 text-center" data-testid="daily-victory-modal">
-          <div
-            className={`mx-auto w-14 h-14 rounded-2xl border flex items-center justify-center ${
-              victoryOutcome && !victoryOutcome.ok
-                ? 'bg-amber-500/20 border-amber-400/35'
-                : 'bg-emerald-500/20 border-emerald-400/35'
-            }`}
-          >
-            {victoryOutcome && !victoryOutcome.ok ? (
-              <AlertTriangle className="w-7 h-7 text-amber-300" />
-            ) : victoryOutcome && victoryOutcome.coinsAwarded > 0 ? (
-              <Sparkles className="w-7 h-7 text-amber-300" />
-            ) : (
-              <CheckCircle2 className="w-7 h-7 text-emerald-300" />
+          <span className="sr-only" role="status" aria-live="polite">
+            {dailyCelebration.ariaSummary}
+          </span>
+
+          <div className="flex flex-col items-center gap-2 py-0.5">
+            {dailyCelebration.headlineBadge && (
+              <div
+                data-testid="daily-victory-celebration-headline"
+                style={
+                  dailyCelebration.enableAnimations
+                    ? { animationDelay: `${dailyReveal.headlineMs}ms` }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider shadow-sm ${
+                  dailyCelebration.tier === 'achievement'
+                    ? 'bg-fuchsia-950/80 border-fuchsia-300/55 text-fuchsia-100 backdrop-blur-sm'
+                    : dailyCelebration.tier === 'record'
+                      ? 'bg-emerald-950/80 border-emerald-300/55 text-emerald-100 backdrop-blur-sm'
+                      : isWater
+                        ? 'bg-sky-950/80 border-sky-300/45 text-sky-100 backdrop-blur-sm'
+                        : 'bg-violet-950/80 border-violet-300/45 text-violet-100 backdrop-blur-sm'
+                } ${dailyCelebration.enableAnimations ? 'animate-victory-badge-enter' : ''}`}
+              >
+                <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{dailyCelebration.headlineBadge}</span>
+              </div>
+            )}
+
+            <div className="relative flex items-center justify-center my-0.5">
+              {(!victoryOutcome || victoryOutcome.ok) && !victoryOutcome?.alreadyClaimedToday && (
+                <span
+                  aria-hidden="true"
+                  style={
+                    dailyCelebration.enableAnimations
+                      ? { animationDelay: `${dailyReveal.trophyMs}ms` }
+                      : undefined
+                  }
+                  className={`absolute inset-0 rounded-2xl border ${dailyCelebration.accentRingClass} ${
+                    dailyCelebration.enableAnimations
+                      ? 'animate-victory-ring'
+                      : 'scale-115 opacity-55'
+                  }`}
+                />
+              )}
+              <div
+                className={`relative w-14 h-14 rounded-2xl border flex items-center justify-center ${
+                  victoryOutcome && !victoryOutcome.ok
+                    ? 'bg-amber-500/20 border-amber-400/35'
+                    : victoryOutcome?.alreadyClaimedToday
+                      ? 'bg-emerald-500/20 border-emerald-400/35'
+                      : dailyCelebration.trophySurfaceClass
+                }`}
+              >
+                {victoryOutcome && !victoryOutcome.ok ? (
+                  <AlertTriangle className="w-7 h-7 text-amber-300" />
+                ) : victoryOutcome && victoryOutcome.coinsAwarded > 0 ? (
+                  <Sparkles className={`w-7 h-7 ${dailyCelebration.trophyIconClass}`} />
+                ) : (
+                  <CheckCircle2 className="w-7 h-7 text-emerald-300" />
+                )}
+              </div>
+            </div>
+
+            {(!victoryOutcome || victoryOutcome.ok) && (
+              <div
+                className="flex items-center gap-2"
+                aria-label={`${dailyDisplayStars} out of 3 stars earned`}
+                data-testid="daily-victory-stars"
+              >
+                {[1, 2, 3].map((s) => {
+                  const earned = s <= dailyDisplayStars;
+                  return (
+                    <Star
+                      key={s}
+                      style={
+                        earned && dailyCelebration.enableAnimations
+                          ? {
+                              animationDelay: `${
+                                dailyReveal.starBaseMs + (s - 1) * dailyReveal.starStepMs
+                              }ms`,
+                            }
+                          : undefined
+                      }
+                      className={`w-7 h-7 ${
+                        earned
+                          ? `${dailyCelebration.enableAnimations ? 'animate-star-pop' : ''} text-amber-300 fill-amber-300`
+                          : 'text-slate-500/45'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div
+            style={
+              dailyCelebration.enableAnimations
+                ? { animationDelay: `${dailyReveal.coinsMs}ms` }
+                : undefined
+            }
+            className={`grid grid-cols-3 gap-2 text-center ${
+              dailyCelebration.enableAnimations ? 'animate-victory-badge-enter' : ''
+            }`}
+          >
             <div className="glass-panel-subtle rounded-2xl p-3">
               <div className="text-[11px] text-slate-300/80">Moves</div>
               <div className="font-mono-num text-lg font-bold text-white mt-0.5">
@@ -1788,9 +1946,10 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
               <div
                 className="font-mono-num text-lg font-bold text-amber-300 mt-0.5 inline-flex items-center gap-1 justify-center"
                 data-testid="daily-victory-coins"
+                aria-label={`+${dailyCoinsAwarded} coins`}
               >
                 <Coins className="w-4 h-4" />
-                +{victoryOutcome?.coinsAwarded ?? 0}
+                <span ref={dailyCoinsRef}>+{dailyCoinsAwarded}</span>
               </div>
             </div>
             <div className="glass-panel-subtle rounded-2xl p-3">
@@ -1810,17 +1969,31 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </p>
 
           <div
+            style={
+              dailyCelebration.enableAnimations
+                ? { animationDelay: `${dailyReveal.xpMs}ms` }
+                : undefined
+            }
             className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border text-xs font-semibold font-mono-num ${
-              (victoryOutcome?.xpAwarded ?? 0) > 0
+              dailyXpAwarded > 0
                 ? 'bg-indigo-400/15 border-indigo-300/30 text-indigo-100'
                 : 'bg-white/[0.06] border-white/12 text-slate-300'
-            }`}
+            } ${dailyCelebration.enableAnimations ? 'animate-victory-badge-enter' : ''}`}
             data-testid="daily-victory-xp"
+            aria-label={
+              dailyXpAwarded > 0
+                ? `+${dailyXpAwarded} XP${
+                    victoryOutcome?.leveledUp && victoryOutcome?.currentLevel
+                      ? `, Level Up to Level ${victoryOutcome.currentLevel}`
+                      : ''
+                  }`
+                : '0 XP, no duplicate reward'
+            }
           >
             <Zap className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-            {(victoryOutcome?.xpAwarded ?? 0) > 0 ? (
+            {dailyXpAwarded > 0 ? (
               <>
-                +{victoryOutcome?.xpAwarded} XP
+                <span ref={dailyXpRef}>+{dailyXpAwarded} XP</span>
                 {victoryOutcome?.leveledUp && victoryOutcome?.currentLevel
                   ? ` · Level Up → Lv. ${victoryOutcome.currentLevel}!`
                   : ''}
@@ -1831,9 +2004,21 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </div>
 
           {victoryOutcome && victoryOutcome.newlyUnlockedAchievements.length > 0 && (
-            <div className="glass-panel-subtle rounded-2xl p-3 border-amber-400/30 bg-amber-500/10 text-left space-y-1">
+            <div
+              data-testid="daily-victory-achievement-banner"
+              style={
+                dailyCelebration.enableAnimations
+                  ? { animationDelay: `${dailyReveal.achievementMs}ms` }
+                  : undefined
+              }
+              className={`relative overflow-hidden glass-panel-subtle rounded-2xl p-3 border-amber-400/30 bg-amber-500/10 text-left space-y-1 ${
+                dailyCelebration.enableAnimations
+                  ? 'animate-victory-badge-enter victory-card-shimmer'
+                  : ''
+              }`}
+            >
               {victoryOutcome.newlyUnlockedAchievements.map((ach) => (
-                <div key={ach.id} className="flex items-center justify-between gap-2 text-xs">
+                <div key={ach.id} className="relative z-10 flex items-center justify-between gap-2 text-xs">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-amber-200">
                     <Trophy className="w-3.5 h-3.5 text-amber-300" />
                     {ach.title} Unlocked!

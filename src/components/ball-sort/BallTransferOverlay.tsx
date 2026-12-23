@@ -5,7 +5,7 @@ import {
   computeBallTransferDistancePx,
   computeBallTransferDurationFromRects,
   computeBallTransferFrame,
-  isValidRect2D,
+  toBoardLocalRect,
   type ActiveBallTransfer,
   type Rect2D,
 } from '../../game/shared/transferAnimation';
@@ -28,13 +28,9 @@ function getRelativeSvgRect(boardEl: HTMLElement, index: number): Rect2D | null 
   if (!svgEl) return null;
   const boardRect = boardEl.getBoundingClientRect();
   const rect = svgEl.getBoundingClientRect();
-  const relative: Rect2D = {
-    left: rect.left - boardRect.left,
-    top: rect.top - boardRect.top,
-    width: rect.width,
-    height: rect.height,
-  };
-  return isValidRect2D(relative) ? relative : null;
+  const layoutWidth = boardEl.clientWidth || boardEl.offsetWidth;
+  const layoutHeight = boardEl.clientHeight || boardEl.offsetHeight;
+  return toBoardLocalRect(boardRect, rect, layoutWidth, layoutHeight);
 }
 
 interface BallTransferItemProps {

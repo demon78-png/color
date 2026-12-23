@@ -15,6 +15,21 @@ export function resolveEffectiveReducedMotion(
 }
 
 /**
+ * Resolves effective reduced motion while honoring an explicit player opt-in override
+ * when the operating system (e.g., Windows "Animation effects" off) sets prefers-reduced-motion.
+ * The in-app Reduced Motion toggle always takes highest priority.
+ */
+export function resolveEffectiveReducedMotionWithOverride(
+  settingReducedMotion: boolean,
+  systemPrefersReducedMotion: boolean,
+  allowMotionOverride: boolean,
+): boolean {
+  if (settingReducedMotion) return true;
+  if (systemPrefersReducedMotion && allowMotionOverride) return false;
+  return Boolean(systemPrefersReducedMotion);
+}
+
+/**
  * Safely normalizes progressbar values and returns an optional human-readable
  * aria-valuetext description (e.g. "4 of 7 (57%)").
  */

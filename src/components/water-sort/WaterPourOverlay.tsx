@@ -3,10 +3,12 @@ import {
   buildWaterNeckFlowPath,
   buildWavyMeniscusPath,
   clamp01,
+  computeBoardLocalScale,
   computeWaterPourFrame,
   getWaterSurfaceSvgY,
   isValidRect2D,
   lerp,
+  toBoardLocalRect,
   WATER_BOTTLE_SVG,
   type ActiveWaterPourTransfer,
   type Rect2D,
@@ -81,29 +83,18 @@ function measurePourGeometry(
   const boardDom = boardEl.getBoundingClientRect();
   const sourceDom = sourceSvg.getBoundingClientRect();
   const destDom = destSvg.getBoundingClientRect();
+  const layoutWidth = boardEl.clientWidth || boardEl.offsetWidth;
+  const layoutHeight = boardEl.clientHeight || boardEl.offsetHeight;
+  const { scaleX, scaleY } = computeBoardLocalScale(boardDom, layoutWidth, layoutHeight);
   const boardRect: Rect2D = {
     left: boardDom.left,
     top: boardDom.top,
-    width: boardDom.width,
-    height: boardDom.height,
+    width: boardDom.width / scaleX,
+    height: boardDom.height / scaleY,
   };
-  const sourceRect: Rect2D = {
-    left: sourceDom.left - boardDom.left,
-    top: sourceDom.top - boardDom.top,
-    width: sourceDom.width,
-    height: sourceDom.height,
-  };
-  const destRect: Rect2D = {
-    left: destDom.left - boardDom.left,
-    top: destDom.top - boardDom.top,
-    width: destDom.width,
-    height: destDom.height,
-  };
-  if (
-    !isValidRect2D(boardRect) ||
-    !isValidRect2D(sourceRect) ||
-    !isValidRect2D(destRect)
-  ) {
+  const sourceRect = toBoardLocalRect(boardDom, sourceDom, layoutWidth, layoutHeight);
+  const destRect = toBoardLocalRect(boardDom, destDom, layoutWidth, layoutHeight);
+  if (!isValidRect2D(boardRect) || !sourceRect || !destRect) {
     return null;
   }
   return { boardRect, sourceRect, destRect };
