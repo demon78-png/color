@@ -207,6 +207,10 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
 
   const definition = MODE_TUTORIALS[mode];
   const totalSteps = definition.steps.length;
+  const stepIndexRef = useRef(stepIndex);
+  stepIndexRef.current = stepIndex;
+  const totalStepsRef = useRef(totalSteps);
+  totalStepsRef.current = totalSteps;
   const currentStep = definition.steps[Math.min(stepIndex, totalSteps - 1)];
   const isFirstStep = stepIndex === 0;
   const isLastStep = stepIndex >= totalSteps - 1;
@@ -285,10 +289,11 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
         ) {
           return;
         }
+        const liveTotal = totalStepsRef.current;
         const action = resolveTutorialKeyboardStepAction({
           key: event.key,
-          stepIndex,
-          totalSteps,
+          stepIndex: stepIndexRef.current,
+          totalSteps: liveTotal,
           altKey: event.altKey,
           ctrlKey: event.ctrlKey,
           metaKey: event.metaKey,
@@ -297,7 +302,7 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
         if (action === 'next') {
           event.preventDefault();
           soundService.play('tap');
-          setStepIndex((prev) => Math.min(totalSteps - 1, prev + 1));
+          setStepIndex((prev) => Math.min(liveTotal - 1, prev + 1));
         } else if (action === 'prev') {
           event.preventDefault();
           soundService.play('tap');
@@ -352,7 +357,7 @@ export const ModeTutorialOverlay: React.FC<ModeTutorialOverlayProps> = ({
         previousEl.focus({ preventScroll: true });
       }
     };
-  }, [open, modalInstanceId, stepIndex, totalSteps]);
+  }, [open, modalInstanceId]);
 
   if (!open) return null;
 

@@ -10,6 +10,7 @@ import {
   computeBallTransferDurationFromRects,
   computeBallTransferDurationMs,
   computeBallTransferFrame,
+  computeBallVictoryDelayMs,
   computeBoardLocalScale,
   computeWaterPourDurationMs,
   computeWaterPourFrame,
@@ -210,6 +211,13 @@ test('Euclidean Ball Sort distance & duration handle mobile, desktop, wrapped, a
   assert.ok(midDur <= longDur && longDur <= BALL_TRANSFER_MAX_DURATION_MS);
   // Clamps very large distances so distant tubes are never unexpectedly slow
   assert.equal(computeBallTransferDurationMs(5000), BALL_TRANSFER_MAX_DURATION_MS);
+
+  // Victory delay always finishes full measured transfer (including wrapped multi-row jumps)
+  assert.equal(computeBallVictoryDelayMs(shortDur, false), shortDur + 40);
+  assert.equal(computeBallVictoryDelayMs(longDur, false), longDur + 40);
+  assert.ok(computeBallVictoryDelayMs(BALL_TRANSFER_MAX_DURATION_MS, false) > BALL_TRANSFER_MAX_DURATION_MS);
+  assert.equal(computeBallVictoryDelayMs(BALL_TRANSFER_MAX_DURATION_MS, true), 20);
+  assert.equal(computeBallVictoryDelayMs(Number.NaN, false), BALL_TRANSFER_MIN_DURATION_MS + 40);
 });
 
 test('getVisibleBallsDuringTransfer prevents duplicate ball rendering during travel', () => {

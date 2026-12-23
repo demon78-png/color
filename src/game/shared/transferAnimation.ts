@@ -218,6 +218,22 @@ export function computeBallTransferDurationFromRects(
 }
 
 /**
+ * Computes the Ball Sort victory modal reveal delay so wrapped multi-row and
+ * long-distance transfers finish landing before the modal opens, while keeping
+ * reduced motion immediate.
+ */
+export function computeBallVictoryDelayMs(
+  durationMs: number,
+  reducedMotion: boolean,
+): number {
+  if (reducedMotion) return 20;
+  const safeDuration = Number.isFinite(durationMs)
+    ? Math.max(BALL_TRANSFER_MIN_DURATION_MS, Math.round(durationMs))
+    : BALL_TRANSFER_MIN_DURATION_MS;
+  return Math.min(safeDuration + 40, BALL_TRANSFER_MAX_DURATION_MS + 60);
+}
+
+/**
  * Water bottle SVG coordinate constants (matches WaterBottleSvg viewBox="0 0 96 190").
  */
 export const WATER_BOTTLE_SVG = {

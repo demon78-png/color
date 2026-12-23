@@ -71,11 +71,14 @@ import {
 } from '../game/shared/gameplayPolish';
 import {
   BALL_TRANSFER_MAX_DURATION_MS,
+  computeBallTransferDurationFromRects,
   computeBallTransferDurationMs,
+  computeBallVictoryDelayMs,
   computeWaterPourDurationMs,
   computeWaterVictoryDelayMs,
   resolveNextBallTransfers,
   resolveNextWaterPours,
+  toBoardLocalRect,
   type ActiveBallTransfer,
   type ActiveWaterPourTransfer,
 } from '../game/shared/transferAnimation';
@@ -912,7 +915,26 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         soundService.play('ball_move');
         soundService.pulseHaptic('light');
         const distanceEstimatePx = Math.abs(move.toIndex - move.fromIndex) * 98;
-        const durationMs = computeBallTransferDurationMs(distanceEstimatePx);
+        let durationMs = computeBallTransferDurationMs(distanceEstimatePx);
+        const boardEl = document.querySelector<HTMLElement>('[data-testid="ball-sort-board"]');
+        if (boardEl) {
+          const srcSvg = boardEl.querySelector<SVGSVGElement>(
+            `[data-container-index="${move.fromIndex}"] svg`,
+          );
+          const dstSvg = boardEl.querySelector<SVGSVGElement>(
+            `[data-container-index="${move.toIndex}"] svg`,
+          );
+          if (srcSvg && dstSvg) {
+            const boardRect = boardEl.getBoundingClientRect();
+            const layoutW = boardEl.clientWidth || boardEl.offsetWidth;
+            const layoutH = boardEl.clientHeight || boardEl.offsetHeight;
+            const localSrc = toBoardLocalRect(boardRect, srcSvg.getBoundingClientRect(), layoutW, layoutH);
+            const localDst = toBoardLocalRect(boardRect, dstSvg.getBoundingClientRect(), layoutW, layoutH);
+            if (localSrc && localDst) {
+              durationMs = computeBallTransferDurationFromRects(localSrc, localDst);
+            }
+          }
+        }
         setBallState(result.state);
 
         if (!reducedMotion) {
@@ -960,7 +982,10 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
         }
 
         if (result.state.isCompleted) {
-          handleVictory(result.state.moves, Math.min(durationMs + 40, 680));
+          handleVictory(
+            result.state.moves,
+            computeBallVictoryDelayMs(durationMs, reducedMotion),
+          );
         } else {
           if (isTubeCompleted(result.state.tubes[move.toIndex], result.state.capacity)) {
             soundService.play('container_complete');
