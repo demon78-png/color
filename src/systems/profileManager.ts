@@ -14,6 +14,7 @@ import {
   INITIAL_COIN_BALANCE,
 } from '../economy/economyConfig';
 import { awardCoins, hasProcessedRewardKey } from '../economy/economyService';
+import { recordWeeklyProgressForLevelClear } from '../rewards/weeklyChallengeService';
 import {
   createInitialModeProgression,
   getLevelProgress,
@@ -643,6 +644,22 @@ function completeModeLevel(
   const achievementPayout = payoutUnlockedAchievements(updatedProfile, nowIso);
   updatedProfile = achievementPayout.profile;
   const achievementCoinsAwarded = achievementPayout.coinsAwarded;
+
+  const parsedCompletionDate = new Date(nowIso);
+  const completionDate = Number.isNaN(parsedCompletionDate.getTime())
+    ? new Date()
+    : parsedCompletionDate;
+  updatedProfile = recordWeeklyProgressForLevelClear(updatedProfile, {
+    mode,
+    levelNumber,
+    starsEarned,
+    prevBestStars,
+    hasRunIntegrity: runIntegrity !== undefined && runIntegrity !== null,
+    usedHint: Boolean(runIntegrity?.usedHint),
+    usedUndo: Boolean(runIntegrity?.usedUndo),
+    isPerfect: perfectEval.achievedThisRun,
+    nowDate: completionDate,
+  });
 
   const xpSync = syncProfileXpProgression(updatedProfile);
   updatedProfile = {

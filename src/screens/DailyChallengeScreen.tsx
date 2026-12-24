@@ -135,6 +135,7 @@ interface DailyChallengeScreenProps {
   onBuyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
   onRecordPlayTime: (deltaSeconds: number) => void;
   onOpenSettings: () => void;
+  onOpenWeeklyChallenges?: () => void;
   onBack: () => void;
   onToggleMasterMute?: () => void;
   isFullscreen?: boolean;
@@ -152,6 +153,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
   onBuyAndUseBooster,
   onRecordPlayTime,
   onOpenSettings,
+  onOpenWeeklyChallenges,
   onBack,
   onToggleMasterMute,
   isFullscreen = false,
@@ -1560,6 +1562,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           onStartOrContinue={handleStartOrContinue}
           onRequestRestart={hasActiveRun ? handleRequestRestart : undefined}
           onOpenSettings={onOpenSettings}
+          onOpenWeeklyChallenges={onOpenWeeklyChallenges}
           onBack={onBack}
         />
       ) : (

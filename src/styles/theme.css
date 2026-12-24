@@ -612,6 +612,109 @@
   pointer-events: none;
 }
 
+/* M17 Phase 2 — Weekly Challenge objective card entrance & hover sheen */
+@keyframes weekly-card-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.weekly-card-enter {
+  animation: weekly-card-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  will-change: transform, opacity;
+}
+
+.weekly-card-delay-0 {
+  animation-delay: 0ms;
+}
+
+.weekly-card-delay-1 {
+  animation-delay: 70ms;
+}
+
+.weekly-card-delay-2 {
+  animation-delay: 140ms;
+}
+
+.weekly-card-delay-3 {
+  animation-delay: 210ms;
+}
+
+.weekly-card-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.weekly-card-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 100%
+  );
+  transform: translateX(-130%) skewX(-18deg);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.weekly-card-sheen:hover::after,
+.weekly-card-sheen:focus-within::after {
+  transform: translateX(250%) skewX(-18deg);
+}
+
+.weekly-card-tone-standard {
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.weekly-card-tone-standard:hover {
+  border-color: rgba(125, 211, 252, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 14px 30px -12px rgba(56, 189, 248, 0.30);
+}
+
+.weekly-card-tone-skill {
+  border-color: rgba(167, 139, 250, 0.24);
+}
+
+.weekly-card-tone-skill:hover {
+  border-color: rgba(196, 181, 253, 0.50);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 14px 30px -12px rgba(167, 139, 250, 0.34);
+}
+
+.weekly-card-tone-ready {
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
+.weekly-card-tone-ready:hover {
+  border-color: rgba(252, 211, 77, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 16px 34px -12px rgba(251, 191, 36, 0.40);
+}
+
+.weekly-card-tone-claimed {
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.weekly-card-tone-claimed:hover {
+  border-color: rgba(110, 231, 183, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 14px 28px -12px rgba(52, 211, 153, 0.30);
+}
+
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {

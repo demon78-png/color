@@ -7,6 +7,7 @@ import type {
 } from './economy';
 import type { GameMode } from './game';
 import type { ModeProgressionState } from './level';
+import type { WeeklyChallengesState } from './weeklyChallenge';
 
 export interface PlayerSettings {
   masterMuted: boolean;
@@ -101,4 +102,6 @@ export interface PlayerProfile {
   recentRecords?: PersonalRecordEntry[];
   /** Optional additive M16 Phase 3 favorite levels separated by mode */
   favorites?: FavoriteLevelsState;
+  /** Optional additive M17 Phase 2 weekly challenge progress, claims, and summaries */
+  weeklyChallenges?: WeeklyChallengesState;
 }

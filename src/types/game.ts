@@ -7,6 +7,7 @@ export type AppScreen =
   | 'ball_sort'
   | 'level_select'
   | 'daily_challenge'
+  | 'weekly_challenge'
   | 'rewards'
   | 'achievements'
   | 'profile'

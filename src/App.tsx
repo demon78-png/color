@@ -97,6 +97,8 @@ export default function App() {
     completeDailyChallenge,
     claimDailyReward,
     claimStarChest,
+    claimWeeklyObjective,
+    claimWeeklyAllClear,
     buyBooster,
     useBooster,
     buyAndUseBooster,
@@ -585,6 +587,8 @@ export default function App() {
     screen === 'level_select' ? getLazyScreenComponent('level_select') : null;
   const DailyChallengeScreen =
     screen === 'daily_challenge' ? getLazyScreenComponent('daily_challenge') : null;
+  const WeeklyChallengeScreen =
+    screen === 'weekly_challenge' ? getLazyScreenComponent('weekly_challenge') : null;
   const RewardsScreen =
     screen === 'rewards' ? getLazyScreenComponent('rewards') : null;
   const AchievementsScreen =
@@ -786,6 +790,7 @@ export default function App() {
             onBuyAndUseBooster={buyAndUseBooster}
             onRecordPlayTime={recordPlayTime}
             onOpenSettings={() => navigateTo('settings')}
+            onOpenWeeklyChallenges={() => navigateTo('weekly_challenge')}
             onBack={returnToMainMenu}
             onToggleMasterMute={toggleMasterMute}
             isFullscreen={isFullscreen}
@@ -794,6 +799,18 @@ export default function App() {
             saveConflictDetected={Boolean(conflictInfo)}
           />
         )}
+
+          {WeeklyChallengeScreen && (
+            <WeeklyChallengeScreen
+              profile={profile}
+              saveConflictDetected={Boolean(conflictInfo)}
+              onClaimObjective={claimWeeklyObjective}
+              onClaimAllClear={claimWeeklyAllClear}
+              onStartMode={handleStartMode}
+              onNavigate={navigateTo}
+              onBack={returnToMainMenu}
+            />
+          )}
 
           {RewardsScreen && (
             <RewardsScreen

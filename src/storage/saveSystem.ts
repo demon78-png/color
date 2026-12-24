@@ -14,6 +14,7 @@ import {
   TOTAL_WATER_LEVELS,
 } from '../progression/levelCatalog';
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
+import { sanitizeWeeklyChallengesState } from '../rewards/weeklyChallengeService';
 import { sanitizeOnboardingState } from '../onboarding/onboardingConfig';
 import {
   sanitizeXpProgression,
@@ -128,6 +129,7 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'onboarding',
     'recentRecords',
     'favorites',
+    'weeklyChallenges',
   ];
   return keys.some((key) => key in record && record[key] !== undefined);
 }
@@ -478,6 +480,10 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     raw.recentRecords !== undefined ? sanitizeRecentRecords(raw.recentRecords) : undefined;
   const favorites =
     raw.favorites !== undefined ? sanitizeFavoriteLevelsState(raw.favorites) : undefined;
+  const weeklyChallenges =
+    raw.weeklyChallenges !== undefined
+      ? sanitizeWeeklyChallengesState(raw.weeklyChallenges)
+      : undefined;
 
   const sanitizedProfile: PlayerProfile = {
     playerId:
@@ -527,6 +533,7 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     onboarding,
     ...(recentRecords !== undefined ? { recentRecords } : {}),
     ...(favorites !== undefined ? { favorites } : {}),
+    ...(weeklyChallenges !== undefined ? { weeklyChallenges } : {}),
   };
 
   return sanitizedProfile;
@@ -740,7 +747,14 @@ export function verifyPersistedPrimarySave(
       (expected.profile.favorites !== undefined &&
         (!isPlainRecord(profile.favorites) ||
           !Array.isArray(profile.favorites.water) ||
-          !Array.isArray(profile.favorites.ball)))
+          !Array.isArray(profile.favorites.ball))) ||
+      (expected.profile.weeklyChallenges !== undefined &&
+        (!isPlainRecord(profile.weeklyChallenges) ||
+          !isPlainRecord(profile.weeklyChallenges.progressByObjective) ||
+          !isPlainRecord(profile.weeklyChallenges.countedKeysByObjective) ||
+          !Array.isArray(profile.weeklyChallenges.claimedObjectiveIds) ||
+          typeof profile.weeklyChallenges.allClearBonusClaimed !== 'boolean' ||
+          !Array.isArray(profile.weeklyChallenges.recentWeeks)))
     ) {
       return false;
     }

@@ -68,6 +68,13 @@ export const SCREEN_LOADING_META: Record<AppScreen, ScreenLoadingMeta> = {
     accent: 'amber',
     isMajorSection: true,
   },
+  weekly_challenge: {
+    title: 'Weekly Challenges',
+    message: 'Loading this week’s objectives…',
+    announcement: 'Loading Weekly Challenges.',
+    accent: 'indigo',
+    isMajorSection: true,
+  },
   rewards: {
     title: 'Rewards & Shop',
     message: 'Opening your rewards & boosters…',

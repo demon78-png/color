@@ -19,6 +19,7 @@ export type EconomyTransactionSource =
   | 'booster_purchase'
   | 'achievement_reward'
   | 'daily_challenge'
+  | 'weekly_challenge'
   | 'adjustment';
 
 export interface EconomyTransaction {

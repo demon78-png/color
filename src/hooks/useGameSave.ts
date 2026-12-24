@@ -19,6 +19,12 @@ import {
   claimStarChest as claimStarChestPure,
   type StarChestClaimResult,
 } from '../rewards/starChestService';
+import {
+  claimWeeklyAllClearBonus as claimWeeklyAllClearPure,
+  claimWeeklyObjectiveReward as claimWeeklyObjectivePure,
+  type WeeklyAllClearClaimResult,
+  type WeeklyObjectiveClaimResult,
+} from '../rewards/weeklyChallengeService';
 import { clearAllActiveRuns } from '../storage/activeRunStorage';
 import {
   buildImportSaveSummary,
@@ -131,6 +137,8 @@ export interface GameSaveState {
   ) => DailyChallengeCompletionOutcome;
   claimDailyReward: () => DailyRewardClaimResult;
   claimStarChest: (chestId: string) => StarChestClaimResult;
+  claimWeeklyObjective: (objectiveId: string) => WeeklyObjectiveClaimResult;
+  claimWeeklyAllClear: () => WeeklyAllClearClaimResult;
   buyBooster: (boosterId: BoosterId) => BoosterPurchaseResult;
   useBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   buyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
@@ -181,6 +189,7 @@ export function useGameSave(): GameSaveState {
   );
 
   const conflictActiveRef = useRef<boolean>(false);
+  const weeklyClaimInFlightRef = useRef<boolean>(false);
 
   const persistProfile = useCallback(
     (
@@ -626,6 +635,146 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const checkExternalSaveConflict = useCallback((): boolean => {
+    const latest = readSaveEnvelopeFromStorage();
+    const externalRevision =
+      latest.ok && latest.envelope?.saveRevision ? latest.envelope.saveRevision : 0;
+
+    if (
+      conflictActiveRef.current ||
+      (latest.ok &&
+        latest.envelope &&
+        externalRevision > revisionRef.current &&
+        latest.envelope.lastWriterId !== tabWriterIdRef.current)
+    ) {
+      if (!conflictActiveRef.current && latest.ok && latest.envelope) {
+        conflictActiveRef.current = true;
+        pendingFlushRef.current = true;
+        setConflictInfo({
+          externalRevision,
+          externalSavedAtIso: latest.envelope.savedAtIso,
+          externalSummary: buildImportSaveSummary(latest.envelope),
+        });
+        setSaveHealth('conflict');
+        setSaveStatus('warning');
+        setStatusMessage(
+          'Another open tab updated your save. Open Settings to reload the newer save or keep this tab’s progress.',
+        );
+      }
+      return true;
+    }
+    return false;
+  }, []);
+
+  const claimWeeklyObjective = useCallback(
+    (objectiveId: string): WeeklyObjectiveClaimResult => {
+      const current = profileRef.current;
+      if (weeklyClaimInFlightRef.current) {
+        return {
+          ok: false,
+          profile: current,
+          objectiveId,
+          coinsAwarded: 0,
+          xpAwarded: 0,
+          leveledUp: false,
+          previousLevel: 1,
+          currentLevel: 1,
+          error: 'Claim already in progress. Please wait a moment.',
+        };
+      }
+      if (checkExternalSaveConflict()) {
+        return claimWeeklyObjectivePure(current, objectiveId, new Date(), {
+          saveConflictDetected: true,
+        });
+      }
+
+      weeklyClaimInFlightRef.current = true;
+      try {
+        const result = claimWeeklyObjectivePure(current, objectiveId, new Date());
+        if (!result.ok) {
+          return result;
+        }
+        const persisted = persistProfile(result.profile);
+        if (!persisted) {
+          profileRef.current = current;
+          setProfile(current);
+          return {
+            ok: false,
+            profile: current,
+            objectiveId,
+            coinsAwarded: 0,
+            xpAwarded: 0,
+            leveledUp: false,
+            previousLevel: result.previousLevel,
+            currentLevel: result.previousLevel,
+            error: conflictActiveRef.current
+              ? 'Another open tab updated your save. Open Settings to resolve the conflict before claiming.'
+              : 'Could not save your reward locally. Please free storage space and try again.',
+            errorCode: conflictActiveRef.current ? 'save_conflict' : undefined,
+          };
+        }
+        return result;
+      } finally {
+        weeklyClaimInFlightRef.current = false;
+      }
+    },
+    [checkExternalSaveConflict, persistProfile],
+  );
+
+  const claimWeeklyAllClear = useCallback((): WeeklyAllClearClaimResult => {
+    const current = profileRef.current;
+    if (weeklyClaimInFlightRef.current) {
+      return {
+        ok: false,
+        profile: current,
+        weekStartKey: '',
+        coinsAwarded: 0,
+        xpAwarded: 0,
+        boostersAwarded: {},
+        leveledUp: false,
+        previousLevel: 1,
+        currentLevel: 1,
+        error: 'Claim already in progress. Please wait a moment.',
+      };
+    }
+    if (checkExternalSaveConflict()) {
+      return claimWeeklyAllClearPure(current, new Date(), {
+        saveConflictDetected: true,
+      });
+    }
+
+    weeklyClaimInFlightRef.current = true;
+    try {
+      const result = claimWeeklyAllClearPure(current, new Date());
+      if (!result.ok) {
+        return result;
+      }
+      const persisted = persistProfile(result.profile);
+      if (!persisted) {
+        profileRef.current = current;
+        setProfile(current);
+        return {
+          ok: false,
+          profile: current,
+          weekStartKey: result.weekStartKey,
+          coinsAwarded: 0,
+          xpAwarded: 0,
+          boostersAwarded: {},
+          leveledUp: false,
+          previousLevel: result.previousLevel,
+          currentLevel: result.previousLevel,
+          error: conflictActiveRef.current
+            ? 'Another open tab updated your save. Open Settings to resolve the conflict before claiming.'
+            : 'Could not save your bonus locally. Please free storage space and try again.',
+          errorCode: conflictActiveRef.current ? 'save_conflict' : undefined,
+        };
+      }
+      return result;
+    } finally {
+      weeklyClaimInFlightRef.current = false;
+    }
+  }, [checkExternalSaveConflict, persistProfile]);
+
   const buyBooster = useCallback(
     (boosterId: BoosterId) => {
       const result = purchaseBoosterPure(profileRef.current, boosterId);
@@ -817,6 +966,8 @@ export function useGameSave(): GameSaveState {
     completeDailyChallenge,
     claimDailyReward,
     claimStarChest,
+    claimWeeklyObjective,
+    claimWeeklyAllClear,
     buyBooster,
     useBooster,
     buyAndUseBooster,

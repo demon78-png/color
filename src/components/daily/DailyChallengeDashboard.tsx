@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   Calendar,
+  CalendarRange,
   Check,
   CheckCircle2,
+  ChevronRight,
   CircleDot,
   Clock,
   Coins,
@@ -40,6 +42,7 @@ interface DailyChallengeDashboardProps {
   onStartOrContinue: () => void;
   onRequestRestart?: () => void;
   onOpenSettings: () => void;
+  onOpenWeeklyChallenges?: () => void;
   onBack: () => void;
 }
 
@@ -74,6 +77,7 @@ export const DailyChallengeDashboard: React.FC<DailyChallengeDashboardProps> = (
   onStartOrContinue,
   onRequestRestart,
   onOpenSettings,
+  onOpenWeeklyChallenges,
   onBack,
 }) => {
   const isWater = dailyDef.mode === 'water';
@@ -560,6 +564,30 @@ export const DailyChallengeDashboard: React.FC<DailyChallengeDashboardProps> = (
           </div>
         )}
       </GlassPanel>
+
+      {onOpenWeeklyChallenges && (
+        <button
+          type="button"
+          onClick={onOpenWeeklyChallenges}
+          data-testid="daily-open-weekly-btn"
+          className="w-full min-h-[48px] glass-panel-subtle hover:bg-white/[0.09] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-left border border-indigo-400/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300 shrink-0">
+              <CalendarRange className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-white">
+                Weekly Challenges
+              </div>
+              <p className="text-xs text-slate-300/85 truncate">
+                4 weekly objectives · up to 440 coins, 580 XP &amp; 2 boosters
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
+        </button>
+      )}
     </main>
   );
 };

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Award,
   Calendar,
+  CalendarRange,
   CheckCircle2,
   ChevronRight,
   Coins,
@@ -43,6 +44,7 @@ import {
 } from '../rewards/dailyChallengeService';
 import { getDailyRewardStatus, getLocalDateKey } from '../rewards/dailyRewardsService';
 import { getStarChestsOverview } from '../rewards/starChestService';
+import { getWeeklyChallengeStatus } from '../rewards/weeklyChallengeService';
 import type { AppScreen, GameMode } from '../types/game';
 import type { PlayerProfile } from '../types/profile';
 import { formatNumber } from '../utils/format';
@@ -94,6 +96,10 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
 
   const dailyStatus = getDailyRewardStatus(profile, activeNowDate);
   const dailyChallengeStatus = getDailyChallengeStatus(profile, activeNowDate);
+  const weeklyChallengeStatus = getWeeklyChallengeStatus(profile, activeNowDate);
+  const weeklyClaimableCount =
+    weeklyChallengeStatus.objectives.filter((o) => o.canClaim).length +
+    (weeklyChallengeStatus.canClaimAllClear ? 1 : 0);
   const starChests = getStarChestsOverview(profile);
   const playerLevelInfo = getPlayerLevelProgress(profile.xpProgression?.totalXp ?? 0);
   const resolvedCustomization = resolveCustomizationWithUnlocks(
@@ -612,6 +618,43 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 </span>
               </GameButton>
             </div>
+
+            {/* Compact Weekly Challenges Entry */}
+            <button
+              type="button"
+              onClick={() => {
+                soundService.play('tap');
+                onNavigate('weekly_challenge');
+              }}
+              data-testid="menu-weekly-challenge-btn"
+              className="w-full min-h-[44px] rounded-xl border border-indigo-400/20 bg-indigo-500/[0.08] hover:bg-indigo-500/[0.15] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CalendarRange className="w-4 h-4 text-indigo-300 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs sm:text-sm font-semibold text-white">
+                      Weekly Challenges
+                    </span>
+                    <span className="text-[11px] font-mono-num text-indigo-200/90">
+                      {weeklyChallengeStatus.completedCount}/{weeklyChallengeStatus.totalObjectives}
+                    </span>
+                    {weeklyClaimableCount > 0 && (
+                      <StatusBadge tone="ready">
+                        {weeklyClaimableCount} ready
+                      </StatusBadge>
+                    )}
+                    {weeklyChallengeStatus.allClearClaimed && (
+                      <StatusBadge tone="success">Cleared</StatusBadge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300/85 truncate">
+                    Up to {weeklyChallengeStatus.maxWeeklyReward.coins} coins · {weeklyChallengeStatus.maxWeeklyReward.xp} XP · {weeklyChallengeStatus.maxWeeklyReward.boosterCount} boosters
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
+            </button>
           </GlassPanel>
 
           {/* E. Concise Progress Summary */}

@@ -1,6 +1,7 @@
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
 import type { GameMode } from '../types/game';
 import type { PlayerProfile, PlayerXpProgressionState } from '../types/profile';
+import { WEEKLY_CHALLENGE_REWARDS } from '../types/weeklyChallenge';
 
 export const MAX_PLAYER_LEVEL = 100;
 export const MAX_XP_EVENT_HISTORY = 4000;
@@ -10,6 +11,9 @@ export const XP_REWARDS = {
   LEVEL_STAR_2: 15,
   LEVEL_STAR_3: 25,
   DAILY_CHALLENGE_CLEAR: 75,
+  WEEKLY_STANDARD_OBJECTIVE: WEEKLY_CHALLENGE_REWARDS.STANDARD_XP,
+  WEEKLY_SKILL_OBJECTIVE: WEEKLY_CHALLENGE_REWARDS.SKILL_XP,
+  WEEKLY_ALL_CLEAR_BONUS: WEEKLY_CHALLENGE_REWARDS.ALL_CLEAR_XP,
 } as const;
 
 export const ACHIEVEMENT_XP_REWARDS: Record<string, number> = {
@@ -138,6 +142,14 @@ export function getAchievementXpEventId(achievementId: string): string {
   return `xp:achievement:${achievementId}`;
 }
 
+export function getWeeklyObjectiveXpEventId(objectiveId: string): string {
+  return `xp:weekly_obj:${objectiveId}`;
+}
+
+export function getWeeklyAllClearXpEventId(weekStartKey: string): string {
+  return `xp:weekly_all_clear:${weekStartKey}`;
+}
+
 /**
  * Resolves the exact XP value of a deterministic event ID, returning 0 for
  * unrecognized or malformed event identifiers so fabricated save entries cannot
@@ -173,6 +185,24 @@ export function getXpValueForEventId(eventId: string): number {
   if (achMatch) {
     const id = achMatch[1];
     return id in ACHIEVEMENT_XP_REWARDS ? getAchievementXpReward(id) : 0;
+  }
+
+  const weeklyObjMatch =
+    /^xp:weekly_obj:(\d{4}-\d{2}-\d{2}):(std|skl)_([a-z0-9_]+)$/.exec(eventId);
+  if (weeklyObjMatch) {
+    if (!isValidLocalDateKey(weeklyObjMatch[1])) return 0;
+    return weeklyObjMatch[2] === 'std'
+      ? XP_REWARDS.WEEKLY_STANDARD_OBJECTIVE
+      : XP_REWARDS.WEEKLY_SKILL_OBJECTIVE;
+  }
+
+  const weeklyAllClearMatch = /^xp:weekly_all_clear:(\d{4}-\d{2}-\d{2})$/.exec(
+    eventId,
+  );
+  if (weeklyAllClearMatch) {
+    return isValidLocalDateKey(weeklyAllClearMatch[1])
+      ? XP_REWARDS.WEEKLY_ALL_CLEAR_BONUS
+      : 0;
   }
 
   return 0;
@@ -267,6 +297,89 @@ export function collectEarnedXpEvents(profile: PlayerProfile): Array<{
       getAchievementXpEventId(ach.achievementId),
       getAchievementXpReward(ach.achievementId),
     );
+  }
+
+  const weekly = profile.weeklyChallenges;
+  if (weekly) {
+    let activeStdCount = 0;
+    let activeSklCount = 0;
+    const claimedIds = Array.isArray(weekly.claimedObjectiveIds)
+      ? weekly.claimedObjectiveIds
+      : [];
+    for (const objId of claimedIds) {
+      const evtId = getWeeklyObjectiveXpEventId(objId);
+      const val = getXpValueForEventId(evtId);
+      if (val <= 0 || seen.has(evtId)) continue;
+      pushEvent(evtId, val);
+      if (val === XP_REWARDS.WEEKLY_STANDARD_OBJECTIVE) activeStdCount += 1;
+      else if (val === XP_REWARDS.WEEKLY_SKILL_OBJECTIVE) activeSklCount += 1;
+    }
+
+    let activeAllClearCount = 0;
+    if (
+      weekly.allClearBonusClaimed &&
+      weekly.currentWeekKey &&
+      isValidLocalDateKey(weekly.currentWeekKey)
+    ) {
+      const allClearEvtId = getWeeklyAllClearXpEventId(weekly.currentWeekKey);
+      if (!seen.has(allClearEvtId)) {
+        pushEvent(allClearEvtId, XP_REWARDS.WEEKLY_ALL_CLEAR_BONUS);
+        activeAllClearCount = 1;
+      }
+    }
+
+    // Preserve valid prior-week XP event IDs capped strictly by authoritative claim totals
+    const priorIds = Array.isArray(profile.xpProgression?.awardedEventIds)
+      ? profile.xpProgression.awardedEventIds
+      : [];
+    const stdCap = Math.max(
+      activeStdCount,
+      typeof weekly.standardObjectivesClaimedTotal === 'number' &&
+        Number.isFinite(weekly.standardObjectivesClaimedTotal)
+        ? Math.floor(weekly.standardObjectivesClaimedTotal)
+        : 0,
+    );
+    const sklCap = Math.max(
+      activeSklCount,
+      typeof weekly.skillObjectivesClaimedTotal === 'number' &&
+        Number.isFinite(weekly.skillObjectivesClaimedTotal)
+        ? Math.floor(weekly.skillObjectivesClaimedTotal)
+        : 0,
+    );
+    const allClearCap = Math.max(
+      activeAllClearCount,
+      typeof weekly.allClearBonusesClaimedTotal === 'number' &&
+        Number.isFinite(weekly.allClearBonusesClaimedTotal)
+        ? Math.floor(weekly.allClearBonusesClaimedTotal)
+        : 0,
+    );
+
+    let stdCount = activeStdCount;
+    let sklCount = activeSklCount;
+    let allClearCount = activeAllClearCount;
+
+    for (const oldId of priorIds) {
+      if (seen.has(oldId)) continue;
+      if (/^xp:weekly_obj:\d{4}-\d{2}-\d{2}:std_[a-z0-9_]+$/.test(oldId)) {
+        const val = getXpValueForEventId(oldId);
+        if (val > 0 && stdCount < stdCap) {
+          pushEvent(oldId, val);
+          stdCount += 1;
+        }
+      } else if (/^xp:weekly_obj:\d{4}-\d{2}-\d{2}:skl_[a-z0-9_]+$/.test(oldId)) {
+        const val = getXpValueForEventId(oldId);
+        if (val > 0 && sklCount < sklCap) {
+          pushEvent(oldId, val);
+          sklCount += 1;
+        }
+      } else if (/^xp:weekly_all_clear:\d{4}-\d{2}-\d{2}$/.test(oldId)) {
+        const val = getXpValueForEventId(oldId);
+        if (val > 0 && allClearCount < allClearCap) {
+          pushEvent(oldId, val);
+          allClearCount += 1;
+        }
+      }
+    }
   }
 
   return events;
