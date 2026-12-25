@@ -20,7 +20,12 @@ import { PUZZLE_PALETTE, type GameMode, type PuzzleColorId } from '../types/game
 
 export const ACTIVE_RUN_STORAGE_KEY = 'color_sorting_game_active_run_v1';
 
-export type ActiveRunSlot = 'water' | 'ball' | 'daily_challenge';
+export type ActiveRunSlot =
+  | 'water'
+  | 'ball'
+  | 'daily_challenge'
+  | 'endless_water'
+  | 'endless_ball';
 
 interface BasePersistedRun {
   version: 1;

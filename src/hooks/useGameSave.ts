@@ -25,6 +25,11 @@ import {
   type WeeklyAllClearClaimResult,
   type WeeklyObjectiveClaimResult,
 } from '../rewards/weeklyChallengeService';
+import {
+  completeEndlessStageInProfile,
+  restartEndlessRunInProfile,
+  startEndlessRunInProfile,
+} from '../endless/endlessService';
 import { clearAllActiveRuns } from '../storage/activeRunStorage';
 import {
   buildImportSaveSummary,
@@ -46,6 +51,8 @@ import {
   saveProfileToStorage,
 } from '../storage/saveSystem';
 import {
+  claimAllProfileLevelMasteryRewards,
+  claimProfileLevelMasteryTiers,
   completeBallSortLevel,
   completeProfileModeTutorial,
   completeWaterSortLevel,
@@ -64,6 +71,10 @@ import {
 } from '../systems/profileManager';
 import type { RunIntegrityFlags } from '../profile/perfectLevels';
 import type { BoosterId } from '../types/economy';
+import type {
+  EndlessStageCompletionInput,
+  EndlessStageCompletionOutcome,
+} from '../types/endless';
 import type { GameMode } from '../types/game';
 import type {
   PlayerProfile,
@@ -139,6 +150,24 @@ export interface GameSaveState {
   claimStarChest: (chestId: string) => StarChestClaimResult;
   claimWeeklyObjective: (objectiveId: string) => WeeklyObjectiveClaimResult;
   claimWeeklyAllClear: () => WeeklyAllClearClaimResult;
+  claimLevelMasteryTiers: (
+    mode: GameMode,
+    levelNumber: number,
+    tiers?: readonly ('bronze' | 'silver' | 'gold')[],
+  ) => { ok: boolean; claimedCount: number; coinsAwarded: number; xpAwarded: number; reason?: string };
+  claimAllLevelMasteryRewards: () => {
+    ok: boolean;
+    claimedCount: number;
+    coinsAwarded: number;
+    xpAwarded: number;
+    reason?: string;
+  };
+  startEndlessRun: (mode: GameMode, customRunId?: string) => boolean;
+  completeEndlessStage: (
+    mode: GameMode,
+    input: EndlessStageCompletionInput,
+  ) => EndlessStageCompletionOutcome;
+  restartEndlessRun: (mode: GameMode, customRunId?: string) => boolean;
   buyBooster: (boosterId: BoosterId) => BoosterPurchaseResult;
   useBooster: (boosterId: BoosterId) => BoosterConsumeResult;
   buyAndUseBooster: (boosterId: BoosterId) => BuyAndUseBoosterResult;
@@ -487,6 +516,85 @@ export function useGameSave(): GameSaveState {
     [persistProfile],
   );
 
+  const detectExternalConflictForWrite = useCallback((): boolean => {
+    const latest = readSaveEnvelopeFromStorage();
+    const externalRevision =
+      latest.ok && latest.envelope?.saveRevision ? latest.envelope.saveRevision : 0;
+
+    if (
+      conflictActiveRef.current ||
+      (latest.ok &&
+        latest.envelope &&
+        externalRevision > revisionRef.current &&
+        latest.envelope.lastWriterId !== tabWriterIdRef.current)
+    ) {
+      if (!conflictActiveRef.current && latest.ok && latest.envelope) {
+        conflictActiveRef.current = true;
+        pendingFlushRef.current = true;
+        setConflictInfo({
+          externalRevision,
+          externalSavedAtIso: latest.envelope.savedAtIso,
+          externalSummary: buildImportSaveSummary(latest.envelope),
+        });
+        setSaveHealth('conflict');
+        setSaveStatus('warning');
+        setStatusMessage(
+          'Another open tab updated your save. Open Settings to reload the newer save or keep this tab’s progress.',
+        );
+      }
+      return true;
+    }
+    return false;
+  }, []);
+
+  const claimLevelMasteryTiers = useCallback(
+    (
+      mode: GameMode,
+      levelNumber: number,
+      tiers?: readonly ('bronze' | 'silver' | 'gold')[],
+    ) => {
+      if (detectExternalConflictForWrite()) {
+        return {
+          ok: false,
+          claimedCount: 0,
+          coinsAwarded: 0,
+          xpAwarded: 0,
+          profile: profileRef.current,
+          reason: 'Save conflict detected in another open tab. Resolve it in Settings first.',
+        };
+      }
+      const outcome = claimProfileLevelMasteryTiers(
+        profileRef.current,
+        mode,
+        levelNumber,
+        tiers,
+      );
+      if (outcome.ok) {
+        persistProfile(outcome.profile);
+      }
+      return outcome;
+    },
+    [detectExternalConflictForWrite, persistProfile],
+  );
+
+  const claimAllLevelMasteryRewards = useCallback(() => {
+    if (detectExternalConflictForWrite()) {
+      return {
+        ok: false,
+        claimedCount: 0,
+        coinsAwarded: 0,
+        xpAwarded: 0,
+        profile: profileRef.current,
+        reason: 'Save conflict detected in another open tab. Resolve it in Settings first.',
+      };
+    }
+    const outcome = claimAllProfileLevelMasteryRewards(profileRef.current);
+    if (outcome.ok) {
+      persistProfile(outcome.profile);
+    }
+    return outcome;
+  }, [detectExternalConflictForWrite, persistProfile]);
+
   const completeWaterLevel = useCallback(
     (
       levelNumber: number,
@@ -506,10 +614,22 @@ export function useGameSave(): GameSaveState {
         runIntegrity,
         extraContainersAdded,
       );
+      if (detectExternalConflictForWrite()) {
+        return {
+          ...outcome,
+          coinsAwarded: 0,
+          firstClearCoinsAwarded: 0,
+          starBonusCoinsAwarded: 0,
+          achievementCoinsAwarded: 0,
+          masteryCoinsAwarded: 0,
+          xpAwarded: 0,
+          profile: profileRef.current,
+        };
+      }
       persistProfile(outcome.profile);
       return outcome;
     },
-    [persistProfile],
+    [detectExternalConflictForWrite, persistProfile],
   );
 
   const completeBallLevel = useCallback(
@@ -531,10 +651,22 @@ export function useGameSave(): GameSaveState {
         runIntegrity,
         extraContainersAdded,
       );
+      if (detectExternalConflictForWrite()) {
+        return {
+          ...outcome,
+          coinsAwarded: 0,
+          firstClearCoinsAwarded: 0,
+          starBonusCoinsAwarded: 0,
+          achievementCoinsAwarded: 0,
+          masteryCoinsAwarded: 0,
+          xpAwarded: 0,
+          profile: profileRef.current,
+        };
+      }
       persistProfile(outcome.profile);
       return outcome;
     },
-    [persistProfile],
+    [detectExternalConflictForWrite, persistProfile],
   );
 
   const completeDailyChallenge = useCallback(
@@ -775,6 +907,85 @@ export function useGameSave(): GameSaveState {
     }
   }, [checkExternalSaveConflict, persistProfile]);
 
+  const startEndlessRun = useCallback(
+    (mode: GameMode, customRunId?: string): boolean => {
+      if (checkExternalSaveConflict()) return false;
+      const current = profileRef.current;
+      const next = startEndlessRunInProfile(current, mode, { runId: customRunId });
+      if (next === current) return true;
+      const persisted = persistProfile(next);
+      if (!persisted) {
+        profileRef.current = current;
+        setProfile(current);
+        return false;
+      }
+      return true;
+    },
+    [checkExternalSaveConflict, persistProfile],
+  );
+
+  const completeEndlessStage = useCallback(
+    (mode: GameMode, input: EndlessStageCompletionInput): EndlessStageCompletionOutcome => {
+      const current = profileRef.current;
+      if (checkExternalSaveConflict()) {
+        return {
+          ok: false,
+          profile: current,
+          mode,
+          completedStageIndex: input.stageIndex,
+          nextStageIndex: input.stageIndex,
+          nextSeed: input.seed,
+          currentStreak: current.endless?.[mode].activeRun?.currentStreak ?? 0,
+          bestStreak: current.endless?.[mode].bestStreak ?? 0,
+          isNewBestStreak: false,
+          totalCompleted: current.endless?.[mode].totalCompleted ?? 0,
+          error:
+            'Another open tab updated your save. Open Settings to sync before recording this Endless stage.',
+        };
+      }
+      const outcome = completeEndlessStageInProfile(current, mode, input);
+      if (!outcome.ok) return outcome;
+      const persisted = persistProfile(outcome.profile);
+      if (!persisted) {
+        profileRef.current = current;
+        setProfile(current);
+        return {
+          ok: false,
+          profile: current,
+          mode,
+          completedStageIndex: input.stageIndex,
+          nextStageIndex: input.stageIndex,
+          nextSeed: input.seed,
+          currentStreak: current.endless?.[mode].activeRun?.currentStreak ?? 0,
+          bestStreak: current.endless?.[mode].bestStreak ?? 0,
+          isNewBestStreak: false,
+          totalCompleted: current.endless?.[mode].totalCompleted ?? 0,
+          error: conflictActiveRef.current
+            ? 'Another open tab updated your save. Open Settings to resolve the conflict.'
+            : 'Could not save your Endless Mode progress locally.',
+        };
+      }
+      return outcome;
+    },
+    [checkExternalSaveConflict, persistProfile],
+  );
+
+  const restartEndlessRun = useCallback(
+    (mode: GameMode, customRunId?: string): boolean => {
+      if (checkExternalSaveConflict()) return false;
+      const current = profileRef.current;
+      const next = restartEndlessRunInProfile(current, mode, { runId: customRunId });
+      const persisted = persistProfile(next);
+      if (!persisted) {
+        profileRef.current = current;
+        setProfile(current);
+        return false;
+      }
+      return true;
+    },
+    [checkExternalSaveConflict, persistProfile],
+  );
+
   const buyBooster = useCallback(
     (boosterId: BoosterId) => {
       const result = purchaseBoosterPure(profileRef.current, boosterId);
@@ -968,6 +1179,11 @@ export function useGameSave(): GameSaveState {
     claimStarChest,
     claimWeeklyObjective,
     claimWeeklyAllClear,
+    claimLevelMasteryTiers,
+    claimAllLevelMasteryRewards,
+    startEndlessRun,
+    completeEndlessStage,
+    restartEndlessRun,
     buyBooster,
     useBooster,
     buyAndUseBooster,

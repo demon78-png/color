@@ -5,8 +5,10 @@ import type {
   EconomyState,
   StarChestsState,
 } from './economy';
+import type { EndlessModeState } from './endless';
 import type { GameMode } from './game';
 import type { ModeProgressionState } from './level';
+import type { LevelMasteryState } from './levelMastery';
 import type { WeeklyChallengesState } from './weeklyChallenge';
 
 export interface PlayerSettings {
@@ -48,6 +50,11 @@ export interface ProfileCustomizationState {
   themeId: string;
   titleId: string | null;
   equippedBadgeIds: string[];
+  /** Optional additive M17 Phase 5 gameplay cosmetic selections */
+  waterBottleStyleId?: string;
+  ballTubeStyleId?: string;
+  ballSkinId?: string;
+  gameplayBackgroundId?: string;
 }
 
 export interface OnboardingState {
@@ -104,4 +111,8 @@ export interface PlayerProfile {
   favorites?: FavoriteLevelsState;
   /** Optional additive M17 Phase 2 weekly challenge progress, claims, and summaries */
   weeklyChallenges?: WeeklyChallengesState;
+  /** Optional additive M17 Phase 3 Endless Mode independent Water & Ball state */
+  endless?: EndlessModeState;
+  /** Optional additive M17 Phase 4 Bronze/Silver/Gold Level Mastery progress and exact-once claim ledger */
+  levelMastery?: LevelMasteryState;
 }

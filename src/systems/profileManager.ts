@@ -53,6 +53,18 @@ import {
   resolveCustomizationWithUnlocks,
   validateDisplayName,
 } from '../profile/profileCustomization';
+import {
+  evaluateLevelMasteryCompletion,
+  getLevelMasteryObjectiveId,
+  getLevelMasteryRewardKey,
+  markLevelMasteryTiersClaimed,
+} from '../profile/levelMastery';
+import {
+  LEVEL_MASTERY_REWARDS,
+  LEVEL_MASTERY_TIERS,
+  type LevelMasteryCompletionOutcome,
+  type LevelMasteryTier,
+} from '../types/levelMastery';
 import type { GameMode } from '../types/game';
 import type { LevelStarRating } from '../types/level';
 import type {
@@ -394,6 +406,8 @@ export interface WaterSortCompletionOutcome {
   isNewlyPerfect?: boolean;
   alreadyPerfect?: boolean;
   perfectMissedReasons?: string[];
+  masteryCoinsAwarded?: number;
+  masteryOutcome?: LevelMasteryCompletionOutcome;
 }
 
 export type LevelCompletionOutcome = WaterSortCompletionOutcome;
@@ -661,6 +675,33 @@ function completeModeLevel(
     nowDate: completionDate,
   });
 
+  // M17 Phase 4: Evaluate Bronze / Silver / Gold Level Mastery strictly from tracked run integrity.
+  // Tiers unlock immediately and preserve existing stars, records, and Perfect Badge payouts untouched.
+  // Coins and XP are claimed explicitly (exact-once) via claimProfileLevelMasteryTier / Claim All.
+  const masteryEval = evaluateLevelMasteryCompletion(
+    updatedProfile.levelMastery,
+    mode,
+    levelNumber,
+    {
+      movesUsed: safeMoves,
+      starsEarned,
+      flags: runIntegrity,
+      extraContainersAdded,
+    },
+    nowIso,
+  );
+  if (
+    masteryEval.outcome.newlyAchievedTiers.length > 0 ||
+    updatedProfile.levelMastery !== undefined
+  ) {
+    updatedProfile = {
+      ...updatedProfile,
+      levelMastery: masteryEval.nextState,
+    };
+  }
+
+  const masteryCoinsAwarded = 0;
+
   const xpSync = syncProfileXpProgression(updatedProfile);
   updatedProfile = {
     ...xpSync.profile,
@@ -699,6 +740,8 @@ function completeModeLevel(
     isNewlyPerfect: perfectEval.isNewlyPerfect,
     alreadyPerfect: perfectEval.alreadyPerfect,
     perfectMissedReasons: perfectEval.missedReasons,
+    masteryCoinsAwarded,
+    masteryOutcome: masteryEval.outcome,
     profile: updatedProfile,
   };
 }
@@ -755,4 +798,148 @@ export function toggleProfileFavoriteLevel(
   levelNumber: number,
 ): ToggleFavoriteResult {
   return toggleFavoriteLevelInProfile(profile, mode, levelNumber);
+}
+
+export interface MasteryClaimOutcome {
+  ok: boolean;
+  claimedCount: number;
+  coinsAwarded: number;
+  xpAwarded: number;
+  profile: PlayerProfile;
+  reason?: string;
+}
+
+export function claimProfileLevelMasteryTiers(
+  profile: PlayerProfile,
+  mode: GameMode,
+  levelNumber: number,
+  tiers: readonly LevelMasteryTier[] = LEVEL_MASTERY_TIERS,
+  nowIso: string = new Date().toISOString(),
+): MasteryClaimOutcome {
+  const marked = markLevelMasteryTiersClaimed(
+    profile.levelMastery,
+    mode,
+    levelNumber,
+    tiers,
+  );
+  if (marked.newlyClaimed.length === 0) {
+    return {
+      ok: false,
+      claimedCount: 0,
+      coinsAwarded: 0,
+      xpAwarded: 0,
+      profile,
+      reason: 'No unclaimed mastery rewards for this level.',
+    };
+  }
+
+  let updatedProfile: PlayerProfile = {
+    ...profile,
+    lastActiveIso: nowIso,
+    levelMastery: marked.nextState,
+  };
+
+  let coinsAwarded = 0;
+  for (const tier of marked.newlyClaimed) {
+    const rewardRes = awardCoins(updatedProfile, {
+      amount: LEVEL_MASTERY_REWARDS[tier].coins,
+      source: 'level_mastery',
+      rewardId: getLevelMasteryObjectiveId(mode, levelNumber, tier),
+      idempotencyKey: getLevelMasteryRewardKey(mode, levelNumber, tier),
+      relatedLevel: { mode, levelNumber },
+      nowIso,
+    });
+    if (rewardRes.ok) {
+      updatedProfile = rewardRes.profile;
+      coinsAwarded += LEVEL_MASTERY_REWARDS[tier].coins;
+    }
+  }
+
+  const xpSync = syncProfileXpProgression(updatedProfile);
+  updatedProfile = {
+    ...xpSync.profile,
+    customization: resolveCustomizationWithUnlocks(
+      xpSync.profile,
+      xpSync.profile.customization,
+    ),
+  };
+
+  return {
+    ok: true,
+    claimedCount: marked.newlyClaimed.length,
+    coinsAwarded,
+    xpAwarded: xpSync.xpAwarded,
+    profile: updatedProfile,
+  };
+}
+
+export function claimAllProfileLevelMasteryRewards(
+  profile: PlayerProfile,
+  nowIso: string = new Date().toISOString(),
+): MasteryClaimOutcome {
+  const mastery = profile.levelMastery;
+  if (!mastery) {
+    return {
+      ok: false,
+      claimedCount: 0,
+      coinsAwarded: 0,
+      xpAwarded: 0,
+      profile,
+      reason: 'No unclaimed mastery rewards available.',
+    };
+  }
+
+  let updatedProfile = profile;
+  let claimedCount = 0;
+  let coinsAwarded = 0;
+  let xpAwarded = 0;
+
+  for (const mode of ['water', 'ball'] as const) {
+    const records = mastery[mode];
+    if (!records) continue;
+    const levels = Object.keys(records)
+      .map((k) => Number(k))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 500)
+      .sort((a, b) => a - b);
+    for (const lvl of levels) {
+      const rec = records[lvl];
+      if (!rec) continue;
+      const unclaimed = LEVEL_MASTERY_TIERS.filter(
+        (t) => rec[t] && !rec.claimedTiers.includes(t),
+      );
+      if (unclaimed.length === 0) continue;
+      const res = claimProfileLevelMasteryTiers(
+        updatedProfile,
+        mode,
+        lvl,
+        unclaimed,
+        nowIso,
+      );
+      if (res.ok) {
+        updatedProfile = res.profile;
+        claimedCount += res.claimedCount;
+        coinsAwarded += res.coinsAwarded;
+        xpAwarded += res.xpAwarded;
+      }
+    }
+  }
+
+  if (claimedCount === 0) {
+    return {
+      ok: false,
+      claimedCount: 0,
+      coinsAwarded: 0,
+      xpAwarded: 0,
+      profile,
+      reason: 'No unclaimed mastery rewards available.',
+    };
+  }
+
+  return {
+    ok: true,
+    claimedCount,
+    coinsAwarded,
+    xpAwarded,
+    profile: updatedProfile,
+  };
 }

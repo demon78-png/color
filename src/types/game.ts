@@ -8,6 +8,8 @@ export type AppScreen =
   | 'level_select'
   | 'daily_challenge'
   | 'weekly_challenge'
+  | 'endless_mode'
+  | 'level_mastery'
   | 'rewards'
   | 'achievements'
   | 'profile'

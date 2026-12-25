@@ -26,6 +26,8 @@ interface BallSortBoardPreviewProps {
   hintMove?: { fromIndex: number; toIndex: number } | null;
   reducedMotion?: boolean;
   disabled?: boolean;
+  tubeStyleId?: string;
+  ballSkinId?: string;
   onTubeTap?: (tubeIndex: number) => void;
 }
 
@@ -46,6 +48,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
   hintMove = null,
   reducedMotion = false,
   disabled = false,
+  tubeStyleId,
+  ballSkinId,
   onTubeTap,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
@@ -97,7 +101,12 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
       }`}
       data-testid="ball-sort-board"
     >
-      <PuzzleSvgGradientDefs prefix={gradientPrefix} mode="ball" />
+      <PuzzleSvgGradientDefs
+        prefix={gradientPrefix}
+        mode="ball"
+        tubeStyleId={tubeStyleId}
+        ballSkinId={ballSkinId}
+      />
       {containers.map((balls, idx) => {
         const hintRole =
           hintMove?.fromIndex === idx
@@ -133,6 +142,8 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
             hintRole={hintRole}
             reducedMotion={reducedMotion}
             gradientPrefix={gradientPrefix}
+            tubeStyleId={tubeStyleId}
+            ballSkinId={ballSkinId}
             onSelect={onTubeTap}
           />
         );
@@ -141,6 +152,7 @@ export const BallSortBoardPreview: React.FC<BallSortBoardPreviewProps> = React.m
         transfers={liveBallTransfers}
         boardRef={boardRef}
         showColorSymbols={showColorSymbols}
+        ballSkinId={ballSkinId}
         onComplete={handleTransferDone}
       />
     </div>

@@ -5,7 +5,15 @@ import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
 import { GameHudBar } from '../components/game/GameHudBar';
 import { PauseMenuModal } from '../components/game/PauseMenuModal';
+import { LiveMasteryStrip } from '../components/mastery/LiveMasteryStrip';
 import { ModeTutorialOverlay } from '../components/onboarding/ModeTutorialOverlay';
+import {
+  getLevelMasteryDefinition,
+  getLevelMasteryRecord,
+  getLiveMasteryStatuses,
+} from '../profile/levelMastery';
+import { getBoardPanelCosmeticClasses } from '../profile/gameplayCosmetics';
+import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
@@ -202,6 +210,13 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
   const [gameState, setGameState] = useState<WaterSortState>(initialGameState);
   const [runIntegrityFlags, setRunIntegrityFlags] =
     useState<RunIntegrityFlags>(initialRunFlags);
+  const resolvedCustomization = useMemo(
+    () => resolveCustomizationWithUnlocks(profile, profile.customization),
+    [profile],
+  );
+  const boardBackdropClass = getBoardPanelCosmeticClasses(
+    resolvedCustomization.gameplayBackgroundId,
+  );
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
@@ -1106,6 +1121,17 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         runIntegrityFlags,
         gameState.extraBottlesAdded,
       )}). Restart for a clean run.`;
+  const liveMasteryStatuses = useMemo(() => {
+    const def = getLevelMasteryDefinition('water', levelDef.levelNumber);
+    const rec = getLevelMasteryRecord(profile, 'water', levelDef.levelNumber);
+    return getLiveMasteryStatuses(
+      def,
+      rec,
+      gameState.moves,
+      runIntegrityFlags,
+      gameState.extraBottlesAdded,
+    );
+  }, [gameState.extraBottlesAdded, gameState.moves, levelDef.levelNumber, profile, runIntegrityFlags]);
   const handleToggleCurrentFavorite = onToggleFavoriteLevel
     ? () => {
         onToggleFavoriteLevel(levelDef.levelNumber);
@@ -1184,7 +1210,10 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
           </GlassPanel>
         )}
 
-        <GlassPanel className="w-full px-3 sm:px-8 py-3.5 sm:py-4">
+        <GlassPanel
+          className={`w-full px-3 sm:px-8 py-3.5 sm:py-4 ${boardBackdropClass}`.trim()}
+          data-gameplay-bg={resolvedCustomization.gameplayBackgroundId}
+        >
           {isPlayableBoard ? (
             <>
               <WaterSortBoardPreview
@@ -1202,6 +1231,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                 hintMove={hintMove}
                 reducedMotion={reducedMotion}
                 disabled={boardInteractionDisabled}
+                bottleStyleId={resolvedCustomization.waterBottleStyleId}
                 onBottleTap={handleBottleTap}
               />
               <div className="text-center text-xs text-slate-300/75 pt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -1231,6 +1261,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
                   </>
                 )}
               </div>
+              <LiveMasteryStrip statuses={liveMasteryStatuses} testIdPrefix="water" />
               <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Pour · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
@@ -1301,6 +1332,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         extraUsed={gameState.extraBottlesAdded}
         perfectEligible={perfectEligible}
         perfectStatusLabel={perfectStatusLabel}
+        masteryStatuses={liveMasteryStatuses}
         isFavorited={isCurrentLevelFavorited}
         onToggleFavorite={handleToggleCurrentFavorite}
         onResume={() => setPaused(false)}
@@ -1392,6 +1424,7 @@ export const WaterSortScreen: React.FC<WaterSortScreenProps> = ({
         isNewlyPerfect={Boolean(victoryOutcome?.isNewlyPerfect)}
         alreadyPerfect={Boolean(victoryOutcome?.alreadyPerfect)}
         perfectMissedReasons={victoryOutcome?.perfectMissedReasons}
+        masteryOutcome={victoryOutcome?.masteryOutcome}
         isFavorited={isCurrentLevelFavorited}
         reducedMotion={reducedMotion}
         onToggleFavorite={handleToggleCurrentFavorite}

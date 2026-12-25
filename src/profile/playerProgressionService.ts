@@ -1,6 +1,11 @@
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
 import type { GameMode } from '../types/game';
 import type { PlayerProfile, PlayerXpProgressionState } from '../types/profile';
+import {
+  LEVEL_MASTERY_REWARDS,
+  LEVEL_MASTERY_TIERS,
+  type LevelMasteryTier,
+} from '../types/levelMastery';
 import { WEEKLY_CHALLENGE_REWARDS } from '../types/weeklyChallenge';
 
 export const MAX_PLAYER_LEVEL = 100;
@@ -14,6 +19,9 @@ export const XP_REWARDS = {
   WEEKLY_STANDARD_OBJECTIVE: WEEKLY_CHALLENGE_REWARDS.STANDARD_XP,
   WEEKLY_SKILL_OBJECTIVE: WEEKLY_CHALLENGE_REWARDS.SKILL_XP,
   WEEKLY_ALL_CLEAR_BONUS: WEEKLY_CHALLENGE_REWARDS.ALL_CLEAR_XP,
+  MASTERY_BRONZE: LEVEL_MASTERY_REWARDS.bronze.xp,
+  MASTERY_SILVER: LEVEL_MASTERY_REWARDS.silver.xp,
+  MASTERY_GOLD: LEVEL_MASTERY_REWARDS.gold.xp,
 } as const;
 
 export const ACHIEVEMENT_XP_REWARDS: Record<string, number> = {
@@ -150,6 +158,14 @@ export function getWeeklyAllClearXpEventId(weekStartKey: string): string {
   return `xp:weekly_all_clear:${weekStartKey}`;
 }
 
+export function getLevelMasteryXpEventId(
+  mode: GameMode,
+  levelNumber: number,
+  tier: LevelMasteryTier,
+): string {
+  return `xp:level_mastery:${mode}:${Math.floor(levelNumber)}:${tier}`;
+}
+
 /**
  * Resolves the exact XP value of a deterministic event ID, returning 0 for
  * unrecognized or malformed event identifiers so fabricated save entries cannot
@@ -203,6 +219,18 @@ export function getXpValueForEventId(eventId: string): number {
     return isValidLocalDateKey(weeklyAllClearMatch[1])
       ? XP_REWARDS.WEEKLY_ALL_CLEAR_BONUS
       : 0;
+  }
+
+  const masteryMatch = /^xp:level_mastery:(water|ball):(\d+):(bronze|silver|gold)$/.exec(
+    eventId,
+  );
+  if (masteryMatch) {
+    const levelNum = Number(masteryMatch[2]);
+    if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > 500) {
+      return 0;
+    }
+    const tier = masteryMatch[3] as LevelMasteryTier;
+    return LEVEL_MASTERY_REWARDS[tier].xp;
   }
 
   return 0;
@@ -377,6 +405,30 @@ export function collectEarnedXpEvents(profile: PlayerProfile): Array<{
         if (val > 0 && allClearCount < allClearCap) {
           pushEvent(oldId, val);
           allClearCount += 1;
+        }
+      }
+    }
+  }
+
+  const mastery = profile.levelMastery;
+  if (mastery) {
+    for (const mode of ['water', 'ball'] as const) {
+      const records = mastery[mode];
+      if (!records) continue;
+      const levelNums = Object.keys(records)
+        .map((k) => Number(k))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 500)
+        .sort((a, b) => a - b);
+      for (const levelNum of levelNums) {
+        const rec = records[levelNum];
+        if (!rec) continue;
+        for (const tier of LEVEL_MASTERY_TIERS) {
+          if (rec[tier] && Array.isArray(rec.claimedTiers) && rec.claimedTiers.includes(tier)) {
+            pushEvent(
+              getLevelMasteryXpEventId(mode, levelNum, tier),
+              LEVEL_MASTERY_REWARDS[tier].xp,
+            );
+          }
         }
       }
     }

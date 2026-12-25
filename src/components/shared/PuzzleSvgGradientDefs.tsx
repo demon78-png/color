@@ -1,9 +1,17 @@
 import React, { memo } from 'react';
+import {
+  getBallSkin,
+  getBallTubeStyle,
+  getWaterBottleStyle,
+} from '../../profile/gameplayCosmetics';
 import { PUZZLE_PALETTE, type GameMode, type PuzzleColorId } from '../../types/game';
 
 interface PuzzleSvgGradientDefsProps {
   prefix: string;
   mode: GameMode;
+  bottleStyleId?: string;
+  tubeStyleId?: string;
+  ballSkinId?: string;
 }
 
 const COLOR_ENTRIES = Object.entries(PUZZLE_PALETTE) as Array<
@@ -13,7 +21,14 @@ const COLOR_ENTRIES = Object.entries(PUZZLE_PALETTE) as Array<
 const PuzzleSvgGradientDefsBase: React.FC<PuzzleSvgGradientDefsProps> = ({
   prefix,
   mode,
+  bottleStyleId,
+  tubeStyleId,
+  ballSkinId,
 }) => {
+  const bottleStyle = mode === 'water' ? getWaterBottleStyle(bottleStyleId) : null;
+  const tubeStyle = mode === 'ball' ? getBallTubeStyle(tubeStyleId) : null;
+  const ballSkin = mode === 'ball' ? getBallSkin(ballSkinId) : null;
+
   return (
     <svg
       width="1"
@@ -23,18 +38,27 @@ const PuzzleSvgGradientDefsBase: React.FC<PuzzleSvgGradientDefsProps> = ({
       className="pointer-events-none fixed -left-[9999px] -top-[9999px] w-px h-px opacity-0"
     >
       <defs>
-        {mode === 'water' ? (
+        {mode === 'water' && bottleStyle ? (
           <>
             <linearGradient id={`${prefix}-glass-wall`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
-              <stop offset="22%" stopColor="rgba(255,255,255,0.08)" />
-              <stop offset="78%" stopColor="rgba(255,255,255,0.04)" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+              {bottleStyle.wallGradientStops.map((stop, idx) => (
+                <stop
+                  key={`${stop.offset}-${idx}`}
+                  offset={stop.offset}
+                  stopColor={stop.color}
+                  stopOpacity={stop.opacity}
+                />
+              ))}
             </linearGradient>
             <linearGradient id={`${prefix}-glass-shine`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.48)" />
-              <stop offset="50%" stopColor="rgba(255,255,255,0.12)" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.28)" />
+              {bottleStyle.shineGradientStops.map((stop, idx) => (
+                <stop
+                  key={`${stop.offset}-${idx}`}
+                  offset={stop.offset}
+                  stopColor={stop.color}
+                  stopOpacity={stop.opacity}
+                />
+              ))}
             </linearGradient>
             {COLOR_ENTRIES.map(([colorId, swatch]) => (
               <linearGradient
@@ -55,20 +79,28 @@ const PuzzleSvgGradientDefsBase: React.FC<PuzzleSvgGradientDefsProps> = ({
         ) : (
           <>
             <linearGradient id={`${prefix}-tube-wall`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
-              <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
-              <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+              {(tubeStyle?.wallGradientStops ?? []).map((stop, idx) => (
+                <stop
+                  key={`${stop.offset}-${idx}`}
+                  offset={stop.offset}
+                  stopColor={stop.color}
+                  stopOpacity={stop.opacity}
+                />
+              ))}
             </linearGradient>
             {COLOR_ENTRIES.map(([colorId, swatch]) => (
               <radialGradient
                 key={colorId}
                 id={`${prefix}-ball-${colorId}`}
-                cx="34%"
-                cy="28%"
-                r="68%"
+                cx={ballSkin?.gradientCx ?? '34%'}
+                cy={ballSkin?.gradientCy ?? '28%'}
+                r={ballSkin?.gradientR ?? '68%'}
               >
-                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                <stop
+                  offset="0%"
+                  stopColor="#ffffff"
+                  stopOpacity={ballSkin?.highlightCoreOpacity ?? 0.92}
+                />
                 <stop offset="22%" stopColor={swatch.light} />
                 <stop offset="62%" stopColor={swatch.base} />
                 <stop offset="100%" stopColor={swatch.dark} />

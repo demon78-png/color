@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Award,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   Star,
 } from 'lucide-react';
 import { soundService } from '../audio/soundService';
+import { LevelMasteryModal } from '../components/mastery/LevelMasteryModal';
 import { LevelGridCard } from '../components/progression/LevelGridCard';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
@@ -40,6 +42,7 @@ import {
   resolveActiveTierForPage,
 } from '../progression/levelSelectionSummary';
 import { getFavoriteLevelsForMode } from '../profile/favoriteLevels';
+import { getLevelMasteryRecord, getLevelMasterySummary } from '../profile/levelMastery';
 import { getPerfectLevelsForMode } from '../profile/perfectLevels';
 import type { GameMode } from '../types/game';
 import type { DifficultyCategory } from '../types/level';
@@ -55,6 +58,8 @@ interface LevelSelectScreenProps {
     mode: GameMode,
     levelNumber: number,
   ) => { ok: boolean; favorited: boolean };
+  onOpenMastery?: () => void;
+  onClaimMastery?: (mode: GameMode, levelNumber: number) => { ok: boolean; coinsAwarded: number; xpAwarded: number };
 }
 
 const LEVELS_PER_PAGE = 50;
@@ -73,6 +78,8 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
   onBack,
   onSelectLevel,
   onToggleFavoriteLevel,
+  onOpenMastery,
+  onClaimMastery,
 }) => {
   const [selectedMode, setSelectedMode] = useState<GameMode>(initialMode);
   const [levelFilter, setLevelFilter] = useState<LevelListFilter>('all');
@@ -82,6 +89,9 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
     text: string;
   } | null>(null);
   const [highlightedLevel, setHighlightedLevel] = useState<number | null>(null);
+  const [inspectMasteryLevel, setInspectMasteryLevel] = useState<number | null>(null);
+  const masterySummary = useMemo(() => getLevelMasterySummary(profile), [profile]);
+  const activeModeMastery = selectedMode === 'water' ? masterySummary.water : masterySummary.ball;
   const [preferredTier, setPreferredTier] = useState<DifficultyCategory | null>(() =>
     getDifficultyForLevel(profile.progression[initialMode].currentLevel),
   );
@@ -393,6 +403,31 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <GameButton
+                variant="secondary"
+                size="sm"
+                data-testid="level-select-inspect-mastery"
+                onClick={() => {
+                  soundService.play('tap');
+                  setInspectMasteryLevel(highlightedLevel ?? progression.currentLevel);
+                }}
+              >
+                <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Mastery ({activeModeMastery.bronzeCount + activeModeMastery.silverCount + activeModeMastery.goldCount})</span>
+              </GameButton>
+              {onOpenMastery && (
+                <GameButton
+                  variant="ghost"
+                  size="sm"
+                  data-testid="level-select-open-mastery-dashboard"
+                  onClick={() => {
+                    soundService.play('tap');
+                    onOpenMastery();
+                  }}
+                >
+                  <span>All Mastery</span>
+                </GameButton>
+              )}
               {onToggleFavoriteLevel && (
                 <GameButton
                   variant="secondary"
@@ -886,6 +921,7 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
                       isHighlighted={num === highlightedLevel}
                       isFavorited={activeFavoriteSet.has(num)}
                       isPerfect={descriptor.perfect}
+                      masteryRecord={getLevelMasteryRecord(profile, selectedMode, num)}
                       onSelect={(lvl) => {
                         soundService.play('tap');
                         onSelectLevel(selectedMode, lvl);
@@ -928,6 +964,18 @@ export const LevelSelectScreen: React.FC<LevelSelectScreenProps> = ({
           )}
         </GlassPanel>
       </main>
+
+      {inspectMasteryLevel !== null && (
+        <LevelMasteryModal
+          open
+          profile={profile}
+          mode={selectedMode}
+          levelNumber={inspectMasteryLevel}
+          onPlayLevel={onSelectLevel}
+          onClaimMastery={onClaimMastery}
+          onClose={() => setInspectMasteryLevel(null)}
+        />
+      )}
     </div>
   );
 };

@@ -14,6 +14,8 @@ import {
   type Rect2D,
 } from '../../game/shared/transferAnimation';
 import { PUZZLE_PALETTE } from '../../types/game';
+import { getWaterBottleStyle } from '../../profile/gameplayCosmetics';
+import { WaterBottleAccentMarks } from '../shared/GameplayCosmeticSvgParts';
 
 interface WaterPourOverlayProps {
   transfer?: ActiveWaterPourTransfer | null;
@@ -21,6 +23,7 @@ interface WaterPourOverlayProps {
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
   gradientPrefix?: string;
+  bottleStyleId?: string;
   onComplete: (transferId: number) => void;
 }
 
@@ -29,6 +32,7 @@ interface WaterPourItemProps {
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
   gradientPrefix?: string;
+  bottleStyleId?: string;
   onComplete: (transferId: number) => void;
 }
 
@@ -149,9 +153,11 @@ const WaterPourItem: React.FC<WaterPourItemProps> = ({
   boardRef,
   showColorSymbols,
   gradientPrefix,
+  bottleStyleId,
   onComplete,
 }) => {
   const overlayUid = useId().replace(/:/g, '');
+  const bottleStyle = getWaterBottleStyle(bottleStyleId);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -744,15 +750,14 @@ const WaterPourItem: React.FC<WaterPourItemProps> = ({
             {!gradientPrefix && (
               <>
                 <linearGradient id={glassWallId} x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
-                  <stop offset="22%" stopColor="rgba(255,255,255,0.08)" />
-                  <stop offset="78%" stopColor="rgba(255,255,255,0.04)" />
-                  <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+                  {bottleStyle.wallGradientStops.map((stop, idx) => (
+                    <stop key={idx} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />
+                  ))}
                 </linearGradient>
                 <linearGradient id={glassShineId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="rgba(255,255,255,0.48)" />
-                  <stop offset="50%" stopColor="rgba(255,255,255,0.12)" />
-                  <stop offset="100%" stopColor="rgba(255,255,255,0.28)" />
+                  {bottleStyle.shineGradientStops.map((stop, idx) => (
+                    <stop key={idx} offset={stop.offset} stopColor={stop.color} stopOpacity={stop.opacity} />
+                  ))}
                 </linearGradient>
                 <linearGradient id={`ws-src-pour-${overlayUid}`} x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stopColor={pourSwatch.dark} />
@@ -772,7 +777,7 @@ const WaterPourItem: React.FC<WaterPourItemProps> = ({
           />
 
           {/* Bottle interior glass tint */}
-          <path d={BOTTLE_CONTOUR_PATH} fill="rgba(12, 18, 44, 0.52)" />
+          <path d={BOTTLE_CONTOUR_PATH} fill={bottleStyle.interiorFill} />
 
           {/* Gravity-leveled liquid layers clipped cleanly inside the moving bottle */}
           <g clipPath={`url(#${srcClipId})`}>
@@ -885,8 +890,8 @@ const WaterPourItem: React.FC<WaterPourItemProps> = ({
           <path
             d={BOTTLE_CONTOUR_PATH}
             fill={`url(#${glassWallId})`}
-            stroke="rgba(125,211,252,0.95)"
-            strokeWidth="2.4"
+            stroke={bottleStyle.selectedStroke}
+            strokeWidth={2.4}
           />
 
           {/* Flared glass lip */}
@@ -896,23 +901,26 @@ const WaterPourItem: React.FC<WaterPourItemProps> = ({
             width="44"
             height="9"
             rx="4.5"
-            fill="rgba(226, 232, 240, 0.2)"
-            stroke="rgba(125,211,252,0.92)"
+            fill={bottleStyle.lipFill}
+            stroke={bottleStyle.selectedStroke}
             strokeWidth="1.8"
           />
+
+          {/* Cosmetic bottle accent marks */}
+          <WaterBottleAccentMarks styleDef={bottleStyle} />
 
           {/* Specular glass reflection streaks */}
           <path
             d="M27 68 V150 C27 156 30 161 35 164"
             fill="none"
             stroke={`url(#${glassShineId})`}
-            strokeWidth="3.2"
+            strokeWidth={bottleStyle.shineStrokeWidth}
             strokeLinecap="round"
           />
           <path
             d="M68 72 V146"
             fill="none"
-            stroke="rgba(255,255,255,0.18)"
+            stroke={bottleStyle.secondaryStreakColor}
             strokeWidth="1.5"
             strokeLinecap="round"
           />
@@ -933,6 +941,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
   boardRef,
   showColorSymbols,
   gradientPrefix,
+  bottleStyleId,
   onComplete,
 }) => {
   const activeList = transfers && transfers.length > 0
@@ -952,6 +961,7 @@ export const WaterPourOverlay: React.FC<WaterPourOverlayProps> = ({
           boardRef={boardRef}
           showColorSymbols={showColorSymbols}
           gradientPrefix={gradientPrefix}
+          bottleStyleId={bottleStyleId}
           onComplete={onComplete}
         />
       ))}

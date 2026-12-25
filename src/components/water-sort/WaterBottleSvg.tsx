@@ -1,6 +1,8 @@
 import React, { memo, useId } from 'react';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
+import { getWaterBottleStyle } from '../../profile/gameplayCosmetics';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
+import { WaterBottleAccentMarks } from '../shared/GameplayCosmeticSvgParts';
 
 interface WaterBottleSvgProps {
   layers: PuzzleColorId[];
@@ -27,6 +29,7 @@ interface WaterBottleSvgProps {
   pourColor?: PuzzleColorId | null;
   reducedMotion?: boolean;
   gradientPrefix?: string;
+  bottleStyleId?: string;
   onSelect?: (bottleIndex: number) => void;
 }
 
@@ -59,9 +62,11 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
   pourColor = null,
   reducedMotion = false,
   gradientPrefix,
+  bottleStyleId,
   onSelect,
 }) => {
   const uid = useId().replace(/:/g, '');
+  const bottleStyle = getWaterBottleStyle(bottleStyleId);
   const useSharedGradients = Boolean(gradientPrefix);
   const glassWallGradId = gradientPrefix ? `${gradientPrefix}-glass-wall` : `glass-wall-${uid}`;
   const glassShineGradId = gradientPrefix ? `${gradientPrefix}-glass-shine` : `glass-shine-${uid}`;
@@ -137,15 +142,24 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         {!useSharedGradients && (
           <>
             <linearGradient id={glassWallGradId} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.34)" />
-              <stop offset="22%" stopColor="rgba(255,255,255,0.08)" />
-              <stop offset="78%" stopColor="rgba(255,255,255,0.04)" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+              {bottleStyle.wallGradientStops.map((stop, idx) => (
+                <stop
+                  key={`${stop.offset}-${idx}`}
+                  offset={stop.offset}
+                  stopColor={stop.color}
+                  stopOpacity={stop.opacity}
+                />
+              ))}
             </linearGradient>
             <linearGradient id={glassShineGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="rgba(255,255,255,0.48)" />
-              <stop offset="50%" stopColor="rgba(255,255,255,0.12)" />
-              <stop offset="100%" stopColor="rgba(255,255,255,0.28)" />
+              {bottleStyle.shineGradientStops.map((stop, idx) => (
+                <stop
+                  key={`${stop.offset}-${idx}`}
+                  offset={stop.offset}
+                  stopColor={stop.color}
+                  stopOpacity={stop.opacity}
+                />
+              ))}
             </linearGradient>
           </>
         )}
@@ -214,7 +228,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       {/* Bottle interior background */}
       <path
         d="M31 32 H65 V44 C65 49 76 54 76 66 V154 C76 168 65 174 48 174 C31 174 20 168 20 154 V66 C20 54 31 49 31 44 Z"
-        fill="rgba(12, 18, 44, 0.48)"
+        fill={bottleStyle.interiorFill}
       />
 
       {/* Liquid layers clipped inside the bottle contour */}
@@ -304,12 +318,12 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         fill={`url(#${glassWallGradId})`}
         stroke={
           isSelected
-            ? 'rgba(125,211,252,0.95)'
+            ? bottleStyle.selectedStroke
             : isValidTarget
-              ? 'rgba(125,211,252,0.78)'
+              ? bottleStyle.validTargetStroke
               : isCompleted
                 ? 'rgba(110,231,183,0.85)'
-                : 'rgba(255,255,255,0.44)'
+                : bottleStyle.wallStroke
         }
         strokeWidth={isSelected || isCompleted || isValidTarget ? '2.4' : '2'}
       />
@@ -321,8 +335,8 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         width="44"
         height="9"
         rx="4.5"
-        fill="rgba(226, 232, 240, 0.16)"
-        stroke={isSelected ? 'rgba(125,211,252,0.9)' : 'rgba(255,255,255,0.48)'}
+        fill={bottleStyle.lipFill}
+        stroke={isSelected ? bottleStyle.selectedStroke : bottleStyle.lipStroke}
         strokeWidth="1.8"
       />
 
@@ -331,16 +345,17 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
         d="M27 68 V150 C27 156 30 161 35 164"
         fill="none"
         stroke={`url(#${glassShineGradId})`}
-        strokeWidth="3.2"
+        strokeWidth={bottleStyle.shineStrokeWidth}
         strokeLinecap="round"
       />
       <path
         d="M68 72 V146"
         fill="none"
-        stroke="rgba(255,255,255,0.16)"
+        stroke={bottleStyle.secondaryStreakColor}
         strokeWidth="1.5"
         strokeLinecap="round"
       />
+      <WaterBottleAccentMarks styleDef={bottleStyle} />
         </>
       )}
     </svg>
@@ -353,6 +368,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
           compact ? 'w-14 sm:w-16' : 'w-[70px] sm:w-[88px]'
         }`}
         aria-label={bottleLabel}
+        data-bottle-style={bottleStyle.id}
       >
         {svgElement}
       </div>
@@ -372,6 +388,7 @@ const WaterBottleSvgBase: React.FC<WaterBottleSvgProps> = ({
       data-valid-target={isValidTarget ? 'true' : 'false'}
       data-completed={isCompleted ? 'true' : 'false'}
       data-pour-ghost={isPourSourceGhost ? 'true' : 'false'}
+      data-bottle-style={bottleStyle.id}
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[76px] sm:w-[94px]'
       } ${motionClass} ${transformClass} ${stateRingClass} ${

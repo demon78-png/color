@@ -37,6 +37,8 @@ import {
 import type { BoosterConsumeResult } from '../economy/boosterService';
 import { useAnimatedCountUp } from '../hooks/useAnimatedCountUp';
 import { useEffectiveReducedMotion } from '../hooks/useEffectiveReducedMotion';
+import { getBoardPanelCosmeticClasses } from '../profile/gameplayCosmetics';
+import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { DAILY_CHALLENGE_COIN_REWARD } from '../economy/economyConfig';
 import {
   formatExtraContainerAllowance,
@@ -232,6 +234,13 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
 
   const [waterState, setWaterState] = useState<WaterSortState>(initialWaterState);
   const [ballState, setBallState] = useState<BallSortState>(initialBallState);
+  const resolvedCustomization = useMemo(
+    () => resolveCustomizationWithUnlocks(profile, profile.customization),
+    [profile],
+  );
+  const boardBackdropClass = getBoardPanelCosmeticClasses(
+    resolvedCustomization.gameplayBackgroundId,
+  );
 
   const [viewMode, setViewMode] = useState<'dashboard' | 'playing'>('dashboard');
   const [msUntilMidnight, setMsUntilMidnight] = useState<number>(() =>
@@ -1668,7 +1677,10 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
           </GlassPanel>
         )}
 
-        <GlassPanel className="w-full px-3 sm:px-8 py-2.5 sm:py-7">
+        <GlassPanel
+          className={`w-full px-3 sm:px-8 py-2.5 sm:py-7 ${boardBackdropClass}`.trim()}
+          data-gameplay-bg={resolvedCustomization.gameplayBackgroundId}
+        >
           {isWater ? (
             <WaterSortBoardPreview
               containers={waterState.bottles}
@@ -1698,6 +1710,7 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
                 restartConfirmOpen ||
                 purchasePromptBooster !== null
               }
+              bottleStyleId={resolvedCustomization.waterBottleStyleId}
               onBottleTap={handleBottleTap}
             />
           ) : (
@@ -1729,6 +1742,8 @@ export const DailyChallengeScreen: React.FC<DailyChallengeScreenProps> = ({
                 restartConfirmOpen ||
                 purchasePromptBooster !== null
               }
+              tubeStyleId={resolvedCustomization.ballTubeStyleId}
+              ballSkinId={resolvedCustomization.ballSkinId}
               onTubeTap={handleTubeTap}
             />
           )}

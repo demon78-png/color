@@ -9,6 +9,7 @@ import {
   Flame,
   Gift,
   Grid3X3,
+  Infinity as InfinityIcon,
   Layers,
   Play,
   Settings,
@@ -35,6 +36,7 @@ import {
   getCosmeticLookups,
   resolveCustomizationWithUnlocks,
 } from '../profile/profileCustomization';
+import { getClaimableMasterySummary, getLevelMasterySummary } from '../profile/levelMastery';
 import { computeProfileStatisticsSummary } from '../profile/profileStatistics';
 import { getModeSummaryStats } from '../progression/levelCatalog';
 import {
@@ -43,6 +45,7 @@ import {
   parseLocalDateKeyAtNoon,
 } from '../rewards/dailyChallengeService';
 import { getDailyRewardStatus, getLocalDateKey } from '../rewards/dailyRewardsService';
+import { getEndlessModeState } from '../endless/endlessService';
 import { getStarChestsOverview } from '../rewards/starChestService';
 import { getWeeklyChallengeStatus } from '../rewards/weeklyChallengeService';
 import type { AppScreen, GameMode } from '../types/game';
@@ -521,6 +524,79 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
                 </GameButton>
               </div>
             </GlassPanel>
+          </div>
+
+          {/* Compact Endless Mode & Level Mastery Entries */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(() => {
+            const endless = getEndlessModeState(profile);
+            const hasActive = Boolean(endless.water.activeRun || endless.ball.activeRun);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  soundService.play('tap');
+                  onNavigate('endless_mode');
+                }}
+                data-testid="menu-endless-mode-btn"
+                className="w-full min-h-[48px] rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.06] hover:bg-emerald-500/[0.12] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300 shrink-0">
+                    <InfinityIcon className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-sm sm:text-base font-bold text-white">
+                        Endless Mode
+                      </span>
+                      {hasActive && <StatusBadge tone="ready">Run Active</StatusBadge>}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-slate-300/85 font-mono-num truncate">
+                      Water best {endless.water.bestStreak} · Ball best {endless.ball.bestStreak}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-emerald-200/80 shrink-0" aria-hidden="true" />
+              </button>
+            );
+          })()}
+
+          {(() => {
+            const mastery = getLevelMasterySummary(profile);
+            const claimable = getClaimableMasterySummary(profile);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  soundService.play('tap');
+                  onNavigate('level_mastery');
+                }}
+                data-testid="menu-level-mastery-btn"
+                className="w-full min-h-[48px] rounded-2xl border border-amber-400/20 bg-amber-500/[0.06] hover:bg-amber-500/[0.12] px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 shrink-0">
+                    <Award className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display text-sm sm:text-base font-bold text-white">
+                        Level Mastery
+                      </span>
+                      {claimable.claimableCount > 0 && (
+                        <StatusBadge tone="ready">{claimable.claimableCount} ready</StatusBadge>
+                      )}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-slate-300/85 font-mono-num truncate">
+                      B {mastery.totalBronze} · S {mastery.totalSilver} · G {mastery.totalGold} ({mastery.totalTiersEarned} earned)
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-amber-200/80 shrink-0" aria-hidden="true" />
+              </button>
+            );
+          })()}
           </div>
         </section>
 

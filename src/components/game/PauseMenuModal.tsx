@@ -1,6 +1,8 @@
 import React from 'react';
-import { BookOpen, Grid3X3, Heart, Home, Play, RotateCcw, Settings, ShieldCheck } from 'lucide-react';
+import { Award, BookOpen, Check, Grid3X3, Heart, Home, Play, RotateCcw, Settings, ShieldCheck, X } from 'lucide-react';
 import type { GameMode } from '../../types/game';
+import type { LiveMasteryObjectiveStatus } from '../../types/levelMastery';
+import { MASTERY_TIER_META } from '../mastery/LevelMasteryBadgeStrip';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
 
@@ -13,6 +15,7 @@ interface PauseMenuModalProps {
   extraUsed?: number;
   perfectEligible?: boolean;
   perfectStatusLabel?: string;
+  masteryStatuses?: LiveMasteryObjectiveStatus[];
   isFavorited?: boolean;
   onToggleFavorite?: () => void;
   onResume: () => void;
@@ -32,6 +35,7 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
   extraUsed = 0,
   perfectEligible,
   perfectStatusLabel,
+  masteryStatuses,
   isFavorited = false,
   onToggleFavorite,
   onResume,
@@ -99,6 +103,45 @@ export const PauseMenuModal: React.FC<PauseMenuModalProps> = ({
               aria-hidden="true"
             />
             <span className="leading-snug">{perfectStatusLabel}</span>
+          </div>
+        )}
+
+        {masteryStatuses && masteryStatuses.length > 0 && (
+          <div
+            data-testid="pause-mastery-status"
+            className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 space-y-1.5"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+              <Award className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+              <span>Level Mastery</span>
+            </div>
+            <div className="space-y-1">
+              {masteryStatuses.map((st) => {
+                const meta = MASTERY_TIER_META[st.tier];
+                return (
+                  <div
+                    key={st.tier}
+                    className="flex items-center justify-between gap-2 text-[11px]"
+                  >
+                    <span className={`inline-flex items-center gap-1.5 min-w-0 ${st.alreadyAchieved ? meta.textClass : st.stillEligible ? 'text-slate-200' : 'text-slate-400'}`}>
+                      {st.alreadyAchieved ? (
+                        <Check className={`w-3 h-3 shrink-0 ${meta.iconClass}`} aria-hidden="true" />
+                      ) : st.stillEligible ? (
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${meta.dotClass}`} aria-hidden="true" />
+                      ) : (
+                        <X className="w-3 h-3 shrink-0 text-rose-300/80" aria-hidden="true" />
+                      )}
+                      <span className="truncate">
+                        {meta.label}: {st.shortLabel}
+                      </span>
+                    </span>
+                    <span className="font-mono-num text-[10.5px] text-slate-400 shrink-0">
+                      {st.statusText}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

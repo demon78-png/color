@@ -2,7 +2,9 @@ import React from 'react';
 import { Check, Clock, Heart, Lock, Play, ShieldCheck, Star } from 'lucide-react';
 import type { LevelCardDescriptor } from '../../progression/levelSelectionSummary';
 import type { GameMode } from '../../types/game';
+import type { LevelMasteryRecord } from '../../types/levelMastery';
 import { formatDifficultyLabel } from '../../utils/format';
+import { LevelMasteryDots } from '../mastery/LevelMasteryBadgeStrip';
 
 interface LevelGridCardProps {
   mode: GameMode;
@@ -10,6 +12,7 @@ interface LevelGridCardProps {
   isHighlighted?: boolean;
   isFavorited?: boolean;
   isPerfect?: boolean;
+  masteryRecord?: LevelMasteryRecord | null;
   onSelect: (levelNumber: number) => void;
 }
 
@@ -19,6 +22,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
   isHighlighted = false,
   isFavorited = false,
   isPerfect,
+  masteryRecord,
   onSelect,
 }) => {
   const {
@@ -43,8 +47,14 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
           ? `${modeLabel} Level ${levelNumber}, ${difficultyLabel}, unlocked`
           : `${modeLabel} Level ${levelNumber}, ${difficultyLabel}, locked`;
   const perfectBadge = isPerfect ?? Boolean(descriptor.perfect);
+  const masteryCount = masteryRecord
+    ? (masteryRecord.bronze ? 1 : 0) +
+      (masteryRecord.silver ? 1 : 0) +
+      (masteryRecord.gold ? 1 : 0)
+    : 0;
   const ariaParts = [baseAria];
   if (perfectBadge) ariaParts.push('Perfect badge');
+  if (masteryCount > 0) ariaParts.push(`${masteryCount} of 3 mastery tiers`);
   if (isFavorited) ariaParts.push('favorited');
   const ariaDescription = ariaParts.join(', ');
 
@@ -69,6 +79,7 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
       data-level-state={state}
       data-level-favorited={isFavorited ? 'true' : undefined}
       data-level-perfect={perfectBadge ? 'true' : undefined}
+      data-level-mastery={masteryCount > 0 ? String(masteryCount) : undefined}
       onClick={() => {
         if (canEnter) {
           onSelect(levelNumber);
@@ -125,17 +136,27 @@ export const LevelGridCard: React.FC<LevelGridCardProps> = ({
 
       {/* Bottom Star Rating or Lock Status */}
       {canEnter ? (
-        <div className="flex items-center gap-0.5" aria-hidden="true">
-          {[1, 2, 3].map((s) => (
-            <Star
-              key={s}
-              className={`w-3 h-3 ${
-                s <= stars
-                  ? 'text-amber-300 fill-amber-300'
-                  : 'text-slate-400/35'
-              }`}
+        <div className="flex flex-col items-center gap-0.5" aria-hidden="true">
+          <div className="flex items-center gap-0.5">
+            {[1, 2, 3].map((s) => (
+              <Star
+                key={s}
+                className={`w-3 h-3 ${
+                  s <= stars
+                    ? 'text-amber-300 fill-amber-300'
+                    : 'text-slate-400/35'
+                }`}
+              />
+            ))}
+          </div>
+          {masteryCount > 0 && masteryRecord && (
+            <LevelMasteryDots
+              bronze={masteryRecord.bronze}
+              silver={masteryRecord.silver}
+              gold={masteryRecord.gold}
+              size="xs"
             />
-          ))}
+          )}
         </div>
       ) : !playable ? (
         <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-sky-300/75">

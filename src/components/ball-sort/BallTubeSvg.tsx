@@ -1,6 +1,11 @@
 import React, { memo, useId } from 'react';
 import { AlertCircle, Check, ChevronDown } from 'lucide-react';
+import { getBallSkin, getBallTubeStyle } from '../../profile/gameplayCosmetics';
 import { PUZZLE_PALETTE, type PuzzleColorId } from '../../types/game';
+import {
+  BallSkinDecorOverlay,
+  BallTubeAccentMarks,
+} from '../shared/GameplayCosmeticSvgParts';
 
 interface BallTubeSvgProps {
   balls: PuzzleColorId[];
@@ -22,6 +27,8 @@ interface BallTubeSvgProps {
   hintRole?: 'from' | 'to' | null;
   reducedMotion?: boolean;
   gradientPrefix?: string;
+  tubeStyleId?: string;
+  ballSkinId?: string;
   onSelect?: (tubeIndex: number) => void;
 }
 
@@ -49,9 +56,13 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
   hintRole = null,
   reducedMotion = false,
   gradientPrefix,
+  tubeStyleId,
+  ballSkinId,
   onSelect,
 }) => {
   const uid = useId().replace(/:/g, '');
+  const tubeStyle = getBallTubeStyle(tubeStyleId);
+  const ballSkin = getBallSkin(ballSkinId);
   const useSharedGradients = Boolean(gradientPrefix);
   const tubeWallGradId = gradientPrefix ? `${gradientPrefix}-tube-wall` : `tube-wall-${uid}`;
   const ballRadius = 15.2;
@@ -104,10 +115,14 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       {!useSharedGradients && (
         <defs>
           <linearGradient id={tubeWallGradId} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.32)" />
-            <stop offset="25%" stopColor="rgba(255,255,255,0.06)" />
-            <stop offset="78%" stopColor="rgba(255,255,255,0.03)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.24)" />
+            {tubeStyle.wallGradientStops.map((stop, idx) => (
+              <stop
+                key={`${stop.offset}-${idx}`}
+                offset={stop.offset}
+                stopColor={stop.color}
+                stopOpacity={stop.opacity}
+              />
+            ))}
           </linearGradient>
         </defs>
       )}
@@ -124,7 +139,7 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       {/* Tube interior recess */}
       <path
         d="M23 30 H65 V152 C65 166 56 174 44 174 C32 174 23 166 23 152 Z"
-        fill="rgba(12, 18, 44, 0.52)"
+        fill={tubeStyle.interiorFill}
       />
 
       {/* Glossy stacked balls (top ball lifts cleanly above the tube rim when selected) */}
@@ -158,8 +173,13 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
             >
               {!useSharedGradients && (
                 <defs>
-                  <radialGradient id={ballGradId} cx="34%" cy="28%" r="68%">
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                  <radialGradient
+                    id={ballGradId}
+                    cx={ballSkin.gradientCx}
+                    cy={ballSkin.gradientCy}
+                    r={ballSkin.gradientR}
+                  >
+                    <stop offset="0%" stopColor="#ffffff" stopOpacity={ballSkin.highlightCoreOpacity} />
                     <stop offset="22%" stopColor={swatch.light} />
                     <stop offset="62%" stopColor={swatch.base} />
                     <stop offset="100%" stopColor={swatch.dark} />
@@ -182,18 +202,20 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
                 cy={baseCy}
                 r={ballRadius}
                 fill={`url(#${ballGradId})`}
-                stroke="rgba(255,255,255,0.22)"
-                strokeWidth="0.8"
+                stroke={ballSkin.rimStroke}
+                strokeWidth={ballSkin.rimStrokeWidth}
               />
+
+              <BallSkinDecorOverlay skin={ballSkin} cx={44} cy={baseCy} radius={ballRadius} />
 
               {/* Glossy top-left reflection highlight */}
               <ellipse
                 cx="38.2"
                 cy={baseCy - 6.2}
-                rx="4.6"
-                ry="2.8"
+                rx={ballSkin.specHighlightRx}
+                ry={ballSkin.specHighlightRy}
                 transform={`rotate(-28 38.2 ${baseCy - 6.2})`}
-                fill="rgba(255,255,255,0.68)"
+                fill={`rgba(255,255,255,${ballSkin.specHighlightOpacity})`}
               />
 
               {showColorSymbols && (
@@ -222,12 +244,12 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
         fill={`url(#${tubeWallGradId})`}
         stroke={
           isSelected
-            ? 'rgba(216,180,254,0.95)'
+            ? tubeStyle.selectedStroke
             : isValidTarget
-              ? 'rgba(216,180,254,0.78)'
+              ? tubeStyle.validTargetStroke
               : isCompleted
                 ? 'rgba(110,231,183,0.85)'
-                : 'rgba(255,255,255,0.44)'
+                : tubeStyle.wallStroke
         }
         strokeWidth={isSelected || isCompleted || isValidTarget ? '2.4' : '2'}
       />
@@ -239,8 +261,8 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
         width="52"
         height="8.5"
         rx="4.25"
-        fill="rgba(226, 232, 240, 0.16)"
-        stroke={isSelected ? 'rgba(216,180,254,0.92)' : 'rgba(255,255,255,0.52)'}
+        fill={tubeStyle.lipFill}
+        stroke={isSelected ? tubeStyle.selectedStroke : tubeStyle.lipStroke}
         strokeWidth="1.8"
       />
 
@@ -248,10 +270,11 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       <path
         d="M28 40 V148 C28 156 32 162 37 165"
         fill="none"
-        stroke="rgba(255,255,255,0.34)"
+        stroke={tubeStyle.streakColor}
         strokeWidth="2.8"
         strokeLinecap="round"
       />
+      <BallTubeAccentMarks styleDef={tubeStyle} />
     </svg>
   );
 
@@ -262,6 +285,8 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
           compact ? 'w-14 sm:w-16' : 'w-[70px] sm:w-[82px]'
         }`}
         aria-label={tubeLabel}
+        data-tube-style={tubeStyle.id}
+        data-ball-skin={ballSkin.id}
       >
         {svgElement}
       </div>
@@ -280,6 +305,8 @@ const BallTubeSvgBase: React.FC<BallTubeSvgProps> = ({
       data-selected={isSelected ? 'true' : 'false'}
       data-valid-target={isValidTarget ? 'true' : 'false'}
       data-completed={isCompleted ? 'true' : 'false'}
+      data-tube-style={tubeStyle.id}
+      data-ball-skin={ballSkin.id}
       className={`relative flex flex-col items-center select-none rounded-2xl p-1.5 sm:p-2 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 ${
         compact ? 'w-16 sm:w-20' : 'w-[74px] sm:w-[90px]'
       } ${motionClass} ${

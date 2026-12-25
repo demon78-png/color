@@ -7,8 +7,10 @@ import {
 } from '../../game/shared/victoryCelebrations';
 import { useAnimatedCountUp } from '../../hooks/useAnimatedCountUp';
 import type { LevelStarRating } from '../../types/level';
+import type { LevelMasteryCompletionOutcome } from '../../types/levelMastery';
 import { formatDurationSeconds } from '../../utils/format';
 import { VictoryCelebrationOverlay } from '../game/VictoryCelebrationOverlay';
+import { VictoryMasterySection } from '../mastery/VictoryMasterySection';
 import { GameButton } from '../shared/GameButton';
 import { ModalDialog } from '../shared/ModalDialog';
 
@@ -37,6 +39,7 @@ interface BallSortVictoryModalProps {
   isNewlyPerfect?: boolean;
   alreadyPerfect?: boolean;
   perfectMissedReasons?: string[];
+  masteryOutcome?: LevelMasteryCompletionOutcome;
   isFavorited?: boolean;
   reducedMotion?: boolean;
   onToggleFavorite?: () => void;
@@ -72,6 +75,7 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
   isNewlyPerfect = false,
   alreadyPerfect = false,
   perfectMissedReasons = [],
+  masteryOutcome,
   isFavorited = false,
   reducedMotion = false,
   onToggleFavorite,
@@ -409,6 +413,14 @@ export const BallSortVictoryModal: React.FC<BallSortVictoryModalProps> = ({
               Perfect Badge missed: {perfectMissedReasons.join(', ')}. Replay with 3★ and no Undo, Hint, or Extra Tube to earn it.
             </span>
           </div>
+        )}
+
+        {masteryOutcome && (
+          <VictoryMasterySection
+            outcome={masteryOutcome}
+            reducedMotion={reducedMotion}
+            testIdPrefix="ball"
+          />
         )}
 
         {!nextLevelPlayable && nextLevelNumber !== null && (

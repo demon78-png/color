@@ -33,6 +33,7 @@ interface WaterSortBoardPreviewProps {
   hintMove?: { fromIndex: number; toIndex: number } | null;
   reducedMotion?: boolean;
   disabled?: boolean;
+  bottleStyleId?: string;
   onBottleTap?: (bottleIndex: number) => void;
 }
 
@@ -52,6 +53,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
   hintMove = null,
   reducedMotion = false,
   disabled = false,
+  bottleStyleId,
   onBottleTap,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
@@ -109,7 +111,11 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
       }`}
       data-testid="water-sort-board"
     >
-      <PuzzleSvgGradientDefs prefix={gradientPrefix} mode="water" />
+      <PuzzleSvgGradientDefs
+        prefix={gradientPrefix}
+        mode="water"
+        bottleStyleId={bottleStyleId}
+      />
       {containers.map((layers, idx) => {
         const hintRole =
           hintMove?.fromIndex === idx
@@ -151,6 +157,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
             hintRole={hintRole}
             reducedMotion={reducedMotion}
             gradientPrefix={gradientPrefix}
+            bottleStyleId={bottleStyleId}
             onSelect={onBottleTap}
           />
         );
@@ -160,6 +167,7 @@ export const WaterSortBoardPreview: React.FC<WaterSortBoardPreviewProps> = React
         boardRef={boardRef}
         showColorSymbols={showColorSymbols}
         gradientPrefix={gradientPrefix}
+        bottleStyleId={bottleStyleId}
         onComplete={handlePourDone}
       />
     </div>

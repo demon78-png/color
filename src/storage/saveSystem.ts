@@ -15,6 +15,8 @@ import {
 } from '../progression/levelCatalog';
 import { isValidLocalDateKey } from '../rewards/dailyRewardsService';
 import { sanitizeWeeklyChallengesState } from '../rewards/weeklyChallengeService';
+import { sanitizeEndlessModeState } from '../endless/endlessService';
+import { sanitizeLevelMasteryState } from '../profile/levelMastery';
 import { sanitizeOnboardingState } from '../onboarding/onboardingConfig';
 import {
   sanitizeXpProgression,
@@ -130,6 +132,8 @@ function hasRecognizableProfileFields(record: Record<string, unknown>): boolean 
     'recentRecords',
     'favorites',
     'weeklyChallenges',
+    'endless',
+    'levelMastery',
   ];
   return keys.some((key) => key in record && record[key] !== undefined);
 }
@@ -484,6 +488,12 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     raw.weeklyChallenges !== undefined
       ? sanitizeWeeklyChallengesState(raw.weeklyChallenges)
       : undefined;
+  const endless =
+    raw.endless !== undefined ? sanitizeEndlessModeState(raw.endless) : undefined;
+  const levelMastery =
+    raw.levelMastery !== undefined
+      ? sanitizeLevelMasteryState(raw.levelMastery)
+      : undefined;
 
   const sanitizedProfile: PlayerProfile = {
     playerId:
@@ -534,6 +544,8 @@ export function validateAndSanitizeProfile(raw: unknown): PlayerProfile {
     ...(recentRecords !== undefined ? { recentRecords } : {}),
     ...(favorites !== undefined ? { favorites } : {}),
     ...(weeklyChallenges !== undefined ? { weeklyChallenges } : {}),
+    ...(endless !== undefined ? { endless } : {}),
+    ...(levelMastery !== undefined ? { levelMastery } : {}),
   };
 
   return sanitizedProfile;
@@ -754,7 +766,20 @@ export function verifyPersistedPrimarySave(
           !isPlainRecord(profile.weeklyChallenges.countedKeysByObjective) ||
           !Array.isArray(profile.weeklyChallenges.claimedObjectiveIds) ||
           typeof profile.weeklyChallenges.allClearBonusClaimed !== 'boolean' ||
-          !Array.isArray(profile.weeklyChallenges.recentWeeks)))
+          !Array.isArray(profile.weeklyChallenges.recentWeeks))) ||
+      (expected.profile.endless !== undefined &&
+        (!isPlainRecord(profile.endless) ||
+          !isPlainRecord(profile.endless.water) ||
+          !isPlainRecord(profile.endless.ball) ||
+          !Array.isArray(profile.endless.water.recentCompletions) ||
+          !Array.isArray(profile.endless.ball.recentCompletions))) ||
+      (expected.profile.levelMastery !== undefined &&
+        (!isPlainRecord(profile.levelMastery) ||
+          !isPlainRecord(profile.levelMastery.water) ||
+          !isPlainRecord(profile.levelMastery.ball) ||
+          typeof profile.levelMastery.totalBronze !== 'number' ||
+          typeof profile.levelMastery.totalSilver !== 'number' ||
+          typeof profile.levelMastery.totalGold !== 'number'))
     ) {
       return false;
     }

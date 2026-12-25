@@ -7,7 +7,15 @@ import { BoosterPurchaseModal } from '../components/game/BoosterPurchaseModal';
 import { GameActionDock, type GameActionType } from '../components/game/GameActionDock';
 import { GameHudBar } from '../components/game/GameHudBar';
 import { PauseMenuModal } from '../components/game/PauseMenuModal';
+import { LiveMasteryStrip } from '../components/mastery/LiveMasteryStrip';
 import { ModeTutorialOverlay } from '../components/onboarding/ModeTutorialOverlay';
+import {
+  getLevelMasteryDefinition,
+  getLevelMasteryRecord,
+  getLiveMasteryStatuses,
+} from '../profile/levelMastery';
+import { getBoardPanelCosmeticClasses } from '../profile/gameplayCosmetics';
+import { resolveCustomizationWithUnlocks } from '../profile/profileCustomization';
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { ModalDialog } from '../components/shared/ModalDialog';
@@ -203,6 +211,13 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
   const [gameState, setGameState] = useState<BallSortState>(initialGameState);
   const [runIntegrityFlags, setRunIntegrityFlags] =
     useState<RunIntegrityFlags>(initialRunFlags);
+  const resolvedCustomization = useMemo(
+    () => resolveCustomizationWithUnlocks(profile, profile.customization),
+    [profile],
+  );
+  const boardBackdropClass = getBoardPanelCosmeticClasses(
+    resolvedCustomization.gameplayBackgroundId,
+  );
 
   const [paused, setPaused] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
@@ -1128,6 +1143,17 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         runIntegrityFlags,
         gameState.extraTubesAdded,
       )}). Restart for a clean run.`;
+  const liveMasteryStatuses = useMemo(() => {
+    const def = getLevelMasteryDefinition('ball', levelDef.levelNumber);
+    const rec = getLevelMasteryRecord(profile, 'ball', levelDef.levelNumber);
+    return getLiveMasteryStatuses(
+      def,
+      rec,
+      gameState.moves,
+      runIntegrityFlags,
+      gameState.extraTubesAdded,
+    );
+  }, [gameState.extraTubesAdded, gameState.moves, levelDef.levelNumber, profile, runIntegrityFlags]);
   const handleToggleCurrentFavorite = onToggleFavoriteLevel
     ? () => {
         onToggleFavoriteLevel(levelDef.levelNumber);
@@ -1206,7 +1232,10 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
           </GlassPanel>
         )}
 
-        <GlassPanel className="w-full px-3 sm:px-8 py-3.5 sm:py-4">
+        <GlassPanel
+          className={`w-full px-3 sm:px-8 py-3.5 sm:py-4 ${boardBackdropClass}`.trim()}
+          data-gameplay-bg={resolvedCustomization.gameplayBackgroundId}
+        >
           {isPlayableBoard ? (
             <>
               <BallSortBoardPreview
@@ -1225,6 +1254,8 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                 hintMove={hintMove}
                 reducedMotion={reducedMotion}
                 disabled={boardInteractionDisabled}
+                tubeStyleId={resolvedCustomization.ballTubeStyleId}
+                ballSkinId={resolvedCustomization.ballSkinId}
                 onTubeTap={handleTubeTap}
               />
               <div className="text-center text-xs text-slate-300/75 pt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -1254,6 +1285,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
                   </>
                 )}
               </div>
+              <LiveMasteryStrip statuses={liveMasteryStatuses} testIdPrefix="ball" />
               <p className="hidden sm:block text-center text-[11px] text-slate-300/85 pt-1.5">
                 Keys: 1–0 Select · ←/→ Navigate · Enter/Space Move · Z Undo · H Hint · R Restart · M Mute · P Pause · F Fullscreen
               </p>
@@ -1324,6 +1356,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         extraUsed={gameState.extraTubesAdded}
         perfectEligible={perfectEligible}
         perfectStatusLabel={perfectStatusLabel}
+        masteryStatuses={liveMasteryStatuses}
         isFavorited={isCurrentLevelFavorited}
         onToggleFavorite={handleToggleCurrentFavorite}
         onResume={() => setPaused(false)}
@@ -1415,6 +1448,7 @@ export const BallSortScreen: React.FC<BallSortScreenProps> = ({
         isNewlyPerfect={Boolean(victoryOutcome?.isNewlyPerfect)}
         alreadyPerfect={Boolean(victoryOutcome?.alreadyPerfect)}
         perfectMissedReasons={victoryOutcome?.perfectMissedReasons}
+        masteryOutcome={victoryOutcome?.masteryOutcome}
         isFavorited={isCurrentLevelFavorited}
         reducedMotion={reducedMotion}
         onToggleFavorite={handleToggleCurrentFavorite}

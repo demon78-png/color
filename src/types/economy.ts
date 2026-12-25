@@ -20,6 +20,7 @@ export type EconomyTransactionSource =
   | 'achievement_reward'
   | 'daily_challenge'
   | 'weekly_challenge'
+  | 'level_mastery'
   | 'adjustment';
 
 export interface EconomyTransaction {

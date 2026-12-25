@@ -75,6 +75,20 @@ export const SCREEN_LOADING_META: Record<AppScreen, ScreenLoadingMeta> = {
     accent: 'indigo',
     isMajorSection: true,
   },
+  endless_mode: {
+    title: 'Endless Mode',
+    message: 'Preparing your endless puzzle run…',
+    announcement: 'Loading Endless Mode.',
+    accent: 'emerald',
+    isMajorSection: true,
+  },
+  level_mastery: {
+    title: 'Level Mastery',
+    message: 'Loading Bronze, Silver & Gold objectives…',
+    announcement: 'Loading Level Mastery Dashboard.',
+    accent: 'amber',
+    isMajorSection: true,
+  },
   rewards: {
     title: 'Rewards & Shop',
     message: 'Opening your rewards & boosters…',

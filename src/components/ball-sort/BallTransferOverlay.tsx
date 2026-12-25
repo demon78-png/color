@@ -10,18 +10,22 @@ import {
   type Rect2D,
 } from '../../game/shared/transferAnimation';
 import { PUZZLE_PALETTE } from '../../types/game';
+import { getBallSkin } from '../../profile/gameplayCosmetics';
+import { BallSkinDecorOverlay } from '../shared/GameplayCosmeticSvgParts';
 
 interface BallTransferOverlayProps {
   transfer?: ActiveBallTransfer | null;
   transfers?: readonly ActiveBallTransfer[];
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
+  ballSkinId?: string;
   onComplete: (transferId: number) => void;
 }
 
 const OVERLAY_SPHERE_RADIUS = 18;
 const OVERLAY_VIEWBOX_HALF = 20;
 const SPHERE_BOX_SCALE = OVERLAY_VIEWBOX_HALF / OVERLAY_SPHERE_RADIUS;
+const BALL_SKIN_HIGHLIGHT_SCALE = OVERLAY_SPHERE_RADIUS / 15.2;
 
 function getRelativeSvgRect(boardEl: HTMLElement, index: number): Rect2D | null {
   const svgEl = boardEl.querySelector<SVGSVGElement>(`[data-container-index="${index}"] svg`);
@@ -37,6 +41,7 @@ interface BallTransferItemProps {
   transfer: ActiveBallTransfer;
   boardRef: React.RefObject<HTMLDivElement | null>;
   showColorSymbols: boolean;
+  ballSkinId?: string;
   onComplete: (transferId: number) => void;
 }
 
@@ -44,9 +49,11 @@ const BallTransferItem: React.FC<BallTransferItemProps> = ({
   transfer,
   boardRef,
   showColorSymbols,
+  ballSkinId,
   onComplete,
 }) => {
   const overlayUid = useId().replace(/:/g, '');
+  const ballSkin = getBallSkin(ballSkinId);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -226,8 +233,13 @@ const BallTransferItem: React.FC<BallTransferItemProps> = ({
       >
         <svg viewBox="0 0 40 40" className="w-full h-full overflow-visible">
           <defs>
-            <radialGradient id={gradId} cx="34%" cy="28%" r="68%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+            <radialGradient
+              id={gradId}
+              cx={ballSkin.gradientCx}
+              cy={ballSkin.gradientCy}
+              r={ballSkin.gradientR}
+            >
+              <stop offset="0%" stopColor="#ffffff" stopOpacity={ballSkin.highlightCoreOpacity} />
               <stop offset="22%" stopColor={swatch.light} />
               <stop offset="62%" stopColor={swatch.base} />
               <stop offset="100%" stopColor={swatch.dark} />
@@ -249,8 +261,8 @@ const BallTransferItem: React.FC<BallTransferItemProps> = ({
               cy="20"
               r="18"
               fill={`url(#${gradId})`}
-              stroke="rgba(255,255,255,0.22)"
-              strokeWidth="0.95"
+              stroke={ballSkin.rimStroke}
+              strokeWidth={ballSkin.rimStrokeWidth}
             />
             <path
               ref={sheenPathRef}
@@ -263,14 +275,18 @@ const BallTransferItem: React.FC<BallTransferItemProps> = ({
             />
           </g>
 
+          {/* Fixed ball skin decorative overlay (always strictly beneath colorblind symbol) */}
+          <BallSkinDecorOverlay skin={ballSkin} cx={20} cy={20} radius={18} />
+
           {/* Fixed top-left specular highlight matched to BallTubeSvg lighting */}
           <ellipse
             cx="13.1"
             cy="12.7"
-            rx="5.45"
-            ry="3.32"
+            rx={ballSkin.specHighlightRx * BALL_SKIN_HIGHLIGHT_SCALE}
+            ry={ballSkin.specHighlightRy * BALL_SKIN_HIGHLIGHT_SCALE}
             transform="rotate(-28 13.1 12.7)"
-            fill="rgba(255,255,255,0.68)"
+            fill="#ffffff"
+            opacity={ballSkin.specHighlightOpacity}
           />
 
           {/* Upright colorblind symbol matched to BallTubeSvg proportions */}
@@ -305,6 +321,7 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
   transfers,
   boardRef,
   showColorSymbols,
+  ballSkinId,
   onComplete,
 }) => {
   const activeList = transfers ?? (transfer ? [transfer] : []);
@@ -318,6 +335,7 @@ export const BallTransferOverlay: React.FC<BallTransferOverlayProps> = ({
           transfer={item}
           boardRef={boardRef}
           showColorSymbols={showColorSymbols}
+          ballSkinId={ballSkinId}
           onComplete={onComplete}
         />
       ))}

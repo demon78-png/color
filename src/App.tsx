@@ -99,6 +99,11 @@ export default function App() {
     claimStarChest,
     claimWeeklyObjective,
     claimWeeklyAllClear,
+    claimLevelMasteryTiers,
+    claimAllLevelMasteryRewards,
+    startEndlessRun,
+    completeEndlessStage,
+    restartEndlessRun,
     buyBooster,
     useBooster,
     buyAndUseBooster,
@@ -589,6 +594,10 @@ export default function App() {
     screen === 'daily_challenge' ? getLazyScreenComponent('daily_challenge') : null;
   const WeeklyChallengeScreen =
     screen === 'weekly_challenge' ? getLazyScreenComponent('weekly_challenge') : null;
+  const EndlessModeScreen =
+    screen === 'endless_mode' ? getLazyScreenComponent('endless_mode') : null;
+  const LevelMasteryScreen =
+    screen === 'level_mastery' ? getLazyScreenComponent('level_mastery') : null;
   const RewardsScreen =
     screen === 'rewards' ? getLazyScreenComponent('rewards') : null;
   const AchievementsScreen =
@@ -779,6 +788,8 @@ export default function App() {
             onBack={returnToMainMenu}
             onSelectLevel={handleSelectLevel}
             onToggleFavoriteLevel={toggleFavoriteLevel}
+            onOpenMastery={() => navigateTo('level_mastery')}
+            onClaimMastery={claimLevelMasteryTiers}
           />
         )}
 
@@ -812,6 +823,36 @@ export default function App() {
             />
           )}
 
+          {EndlessModeScreen && (
+            <EndlessModeScreen
+              profile={profile}
+              saveConflictDetected={Boolean(conflictInfo)}
+              onStartEndlessRun={startEndlessRun}
+              onCompleteEndlessStage={completeEndlessStage}
+              onRestartEndlessRun={restartEndlessRun}
+              onUseBooster={useBooster}
+              onBuyAndUseBooster={buyAndUseBooster}
+              onRecordPlayTime={recordPlayTime}
+              onOpenSettings={() => navigateTo('settings')}
+              onBack={returnToMainMenu}
+              onToggleMasterMute={toggleMasterMute}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={fullscreenSupported ? handleToggleFullscreen : undefined}
+              onPauseStateChange={setIsPaused}
+            />
+          )}
+
+          {LevelMasteryScreen && (
+            <LevelMasteryScreen
+              profile={profile}
+              initialMode={levelSelectInitialMode}
+              onSelectLevel={handleSelectLevel}
+              onClaimMastery={claimLevelMasteryTiers}
+              onClaimAllMastery={claimAllLevelMasteryRewards}
+              onBack={returnToMainMenu}
+            />
+          )}
+
           {RewardsScreen && (
             <RewardsScreen
             profile={profile}
@@ -837,6 +878,7 @@ export default function App() {
             onBack={returnToMainMenu}
             onUpdateDisplayName={updateDisplayName}
             onUpdateCustomization={updateCustomization}
+            onOpenMastery={() => navigateTo('level_mastery')}
           />
         )}
 

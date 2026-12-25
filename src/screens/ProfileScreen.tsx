@@ -25,13 +25,22 @@ import {
 import { GameButton } from '../components/shared/GameButton';
 import { GlassPanel } from '../components/shared/GlassPanel';
 import { TopNavHeader } from '../components/shared/TopNavHeader';
+import { BallTubeSvg } from '../components/ball-sort/BallTubeSvg';
+import { WaterBottleSvg } from '../components/water-sort/WaterBottleSvg';
 import { getPlayerLevelProgress } from '../profile/playerProgressionService';
 import {
   AVATAR_DEFINITIONS,
   BACKGROUND_DEFINITIONS,
+  BALL_SKIN_DEFINITIONS,
+  BALL_TUBE_STYLE_DEFINITIONS,
+  DEFAULT_BALL_SKIN_ID,
+  DEFAULT_BALL_TUBE_STYLE_ID,
+  DEFAULT_GAMEPLAY_BACKGROUND_ID,
+  DEFAULT_WATER_BOTTLE_STYLE_ID,
   DISPLAY_BADGE_DEFINITIONS,
   DISPLAY_NAME_MAX_LENGTH,
   FRAME_DEFINITIONS,
+  GAMEPLAY_BACKGROUND_DEFINITIONS,
   getCosmeticLookups,
   getCosmeticUnlockProgress,
   getUnlockedCosmeticsSummary,
@@ -40,8 +49,10 @@ import {
   THEME_DEFINITIONS,
   TITLE_DEFINITIONS,
   validateDisplayName,
+  WATER_BOTTLE_STYLE_DEFINITIONS,
 } from '../profile/profileCustomization';
 import { applyDocumentTheme } from '../profile/themeService';
+import { getLevelMasterySummary } from '../profile/levelMastery';
 import { computeProfileStatisticsSummary } from '../profile/profileStatistics';
 import type {
   PlayerProfile,
@@ -56,7 +67,11 @@ type CustomizeCategory =
   | 'background'
   | 'theme'
   | 'title'
-  | 'badge';
+  | 'badge'
+  | 'water_bottle'
+  | 'ball_tube'
+  | 'ball_skin'
+  | 'gameplay_bg';
 
 interface ProfileScreenProps {
   profile: PlayerProfile;
@@ -72,6 +87,7 @@ interface ProfileScreenProps {
     ok: boolean;
     error?: string;
   };
+  onOpenMastery?: () => void;
 }
 
 function formatCreatedDate(iso: string): string {
@@ -93,6 +109,14 @@ function customizationsEqual(
     a.backgroundId === b.backgroundId &&
     a.themeId === b.themeId &&
     a.titleId === b.titleId &&
+    (a.waterBottleStyleId ?? DEFAULT_WATER_BOTTLE_STYLE_ID) ===
+      (b.waterBottleStyleId ?? DEFAULT_WATER_BOTTLE_STYLE_ID) &&
+    (a.ballTubeStyleId ?? DEFAULT_BALL_TUBE_STYLE_ID) ===
+      (b.ballTubeStyleId ?? DEFAULT_BALL_TUBE_STYLE_ID) &&
+    (a.ballSkinId ?? DEFAULT_BALL_SKIN_ID) ===
+      (b.ballSkinId ?? DEFAULT_BALL_SKIN_ID) &&
+    (a.gameplayBackgroundId ?? DEFAULT_GAMEPLAY_BACKGROUND_ID) ===
+      (b.gameplayBackgroundId ?? DEFAULT_GAMEPLAY_BACKGROUND_ID) &&
     a.equippedBadgeIds.length === b.equippedBadgeIds.length &&
     a.equippedBadgeIds.every((id, idx) => id === b.equippedBadgeIds[idx])
   );
@@ -105,8 +129,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onUpdateDisplayName,
   onUpdateCustomization,
+  onOpenMastery,
 }) => {
   const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab);
+  const masterySummary = useMemo(() => getLevelMasterySummary(profile), [profile]);
   const [customizeCategory, setCustomizeCategory] = useState<CustomizeCategory>(
     initialCustomizeCategory,
   );
@@ -242,6 +268,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     ) {
       const def = TITLE_DEFINITIONS.find((t) => t.id === previewCustomization.titleId);
       if (def) reasons.push(`Title "${def.name}": ${def.unlockLabel}`);
+    }
+    const previewBottleId =
+      previewCustomization.waterBottleStyleId ?? DEFAULT_WATER_BOTTLE_STYLE_ID;
+    if (!unlockedSummary.unlockedWaterBottleStyleIds.includes(previewBottleId)) {
+      const def = WATER_BOTTLE_STYLE_DEFINITIONS.find((s) => s.id === previewBottleId);
+      if (def) reasons.push(`Water Bottle "${def.name}": ${def.unlockLabel}`);
+    }
+    const previewTubeId =
+      previewCustomization.ballTubeStyleId ?? DEFAULT_BALL_TUBE_STYLE_ID;
+    if (!unlockedSummary.unlockedBallTubeStyleIds.includes(previewTubeId)) {
+      const def = BALL_TUBE_STYLE_DEFINITIONS.find((s) => s.id === previewTubeId);
+      if (def) reasons.push(`Ball Tube "${def.name}": ${def.unlockLabel}`);
+    }
+    const previewSkinId = previewCustomization.ballSkinId ?? DEFAULT_BALL_SKIN_ID;
+    if (!unlockedSummary.unlockedBallSkinIds.includes(previewSkinId)) {
+      const def = BALL_SKIN_DEFINITIONS.find((s) => s.id === previewSkinId);
+      if (def) reasons.push(`Ball Skin "${def.name}": ${def.unlockLabel}`);
+    }
+    const previewBgId =
+      previewCustomization.gameplayBackgroundId ?? DEFAULT_GAMEPLAY_BACKGROUND_ID;
+    if (!unlockedSummary.unlockedGameplayBackgroundIds.includes(previewBgId)) {
+      const def = GAMEPLAY_BACKGROUND_DEFINITIONS.find((s) => s.id === previewBgId);
+      if (def) reasons.push(`Board Backdrop "${def.name}": ${def.unlockLabel}`);
     }
     return reasons;
   }, [previewCustomization, unlockedSummary]);
@@ -847,6 +896,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </GlassPanel>
             </div>
 
+            {/* Level Mastery Summary Card */}
+            <GlassPanel
+              className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              data-testid="profile-mastery-summary"
+            >
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display text-lg font-bold text-white">
+                    Level Mastery
+                  </h3>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm font-mono-num">
+                  <span className="text-amber-300">
+                    Bronze {masterySummary.totalBronze}
+                  </span>
+                  <span className="text-slate-200">
+                    Silver {masterySummary.totalSilver}
+                  </span>
+                  <span className="text-yellow-300">
+                    Gold {masterySummary.totalGold}
+                  </span>
+                  <span className="text-slate-400">
+                    ({masterySummary.totalTiersEarned} / {masterySummary.totalTiersPossible} tiers)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 font-mono-num">
+                  Water: {masterySummary.water.totalTiersEarned} · Ball: {masterySummary.ball.totalTiersEarned} · +{formatNumber(masterySummary.totalCoinsEarned)} coins · +{formatNumber(masterySummary.totalXpEarned)} XP
+                </p>
+              </div>
+              {onOpenMastery && (
+                <GameButton
+                  variant="secondary"
+                  size="sm"
+                  data-testid="profile-open-mastery-btn"
+                  onClick={() => {
+                    soundService.play('tap');
+                    onOpenMastery();
+                  }}
+                >
+                  <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>View Mastery</span>
+                </GameButton>
+              )}
+            </GlassPanel>
+
             {/* Daily Challenges & Milestone Consistency */}
             <GlassPanel className="p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -932,6 +1027,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   { id: 'theme', label: 'Accent Themes' },
                   { id: 'title', label: 'Titles' },
                   { id: 'badge', label: 'Display Badges' },
+                  { id: 'water_bottle', label: 'Water Bottles' },
+                  { id: 'ball_tube', label: 'Ball Tubes' },
+                  { id: 'ball_skin', label: 'Ball Skins' },
+                  { id: 'gameplay_bg', label: 'Board Backdrops' },
                 ] as const
               ).map((cat) => {
                 const active = customizeCategory === cat.id;
@@ -1407,6 +1506,439 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                           <p className="text-xs text-slate-300/80 mt-0.5">
                             {unlocked ? badge.description : badge.unlockLabel}
                           </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Water Bottle Styles */}
+            {customizeCategory === 'water_bottle' && (
+              <div className="space-y-3" data-testid="cosmetic-section-water-bottle">
+                <p className="text-xs text-slate-300/80 px-1">
+                  Style the glass vessels across Water Sort levels, Daily Challenges, and Endless Mode. Liquid colors and symbols stay crisp.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {WATER_BOTTLE_STYLE_DEFINITIONS.map((style) => {
+                    const unlocked = unlockedSummary.unlockedWaterBottleStyleIds.includes(
+                      style.id,
+                    );
+                    const progress = getCosmeticUnlockProgress(style.unlockRule, profile);
+                    const pct = Math.round((progress.current / progress.target) * 100);
+                    const selected =
+                      (previewCustomization.waterBottleStyleId ??
+                        DEFAULT_WATER_BOTTLE_STYLE_ID) === style.id;
+                    const equipped =
+                      (equippedCustomization.waterBottleStyleId ??
+                        DEFAULT_WATER_BOTTLE_STYLE_ID) === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`cosmetic-water-bottle-${style.id}`}
+                        onClick={() => {
+                          soundService.play('tap');
+                          setPreviewCustomization((prev) => ({
+                            ...prev,
+                            waterBottleStyleId: style.id,
+                          }));
+                          setPreviewStatusNote(
+                            unlocked ? null : `Locked · ${style.unlockLabel}`,
+                          );
+                        }}
+                        className={`text-left rounded-2xl p-3.5 sm:p-4 border flex items-center gap-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 min-w-0 ${
+                          selected
+                            ? 'bg-sky-500/18 border-sky-300/55'
+                            : 'bg-white/5 border-white/10 hover:bg-white/8'
+                        } ${!unlocked ? 'opacity-85' : ''}`}
+                      >
+                        <div className="w-16 h-24 rounded-2xl bg-slate-950/80 border border-white/10 flex items-center justify-center shrink-0 pointer-events-none overflow-hidden p-1">
+                          <div className="scale-[0.72] origin-center -my-4">
+                            <WaterBottleSvg
+                              bottleIndex={0}
+                              layers={['azure', 'teal', 'violet']}
+                              capacity={4}
+                              compact
+                              bottleStyleId={style.id}
+                              showColorSymbols={profile.settings.colorblindLabels}
+                              reducedMotion
+                            />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-sm text-white truncate">
+                              {style.name}
+                            </span>
+                            <span className="text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                              {!unlocked ? (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  <Lock className="w-3 h-3" />
+                                  <span>Locked</span>
+                                </span>
+                              ) : equipped ? (
+                                <span className="text-emerald-300">Equipped</span>
+                              ) : selected ? (
+                                <span className="text-sky-200">Preview</span>
+                              ) : (
+                                <span className="text-slate-300">Unlocked</span>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/80 leading-snug">
+                            {unlocked ? style.description : style.unlockLabel}
+                          </p>
+                          {!unlocked && (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                                <span>Progress</span>
+                                <span>
+                                  {progress.current}/{progress.target}
+                                </span>
+                              </div>
+                              <div
+                                role="progressbar"
+                                aria-label={`${style.name} unlock progress`}
+                                aria-valuemin={0}
+                                aria-valuemax={progress.target}
+                                aria-valuenow={progress.current}
+                                className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-sky-400/80 transition-[width] duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Ball Tube Styles */}
+            {customizeCategory === 'ball_tube' && (
+              <div className="space-y-3" data-testid="cosmetic-section-ball-tube">
+                <p className="text-xs text-slate-300/80 px-1">
+                  Customize tube glass across Ball Sort levels, Daily Challenges, and Endless Mode.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {BALL_TUBE_STYLE_DEFINITIONS.map((style) => {
+                    const unlocked = unlockedSummary.unlockedBallTubeStyleIds.includes(
+                      style.id,
+                    );
+                    const progress = getCosmeticUnlockProgress(style.unlockRule, profile);
+                    const pct = Math.round((progress.current / progress.target) * 100);
+                    const selected =
+                      (previewCustomization.ballTubeStyleId ??
+                        DEFAULT_BALL_TUBE_STYLE_ID) === style.id;
+                    const equipped =
+                      (equippedCustomization.ballTubeStyleId ??
+                        DEFAULT_BALL_TUBE_STYLE_ID) === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`cosmetic-ball-tube-${style.id}`}
+                        onClick={() => {
+                          soundService.play('tap');
+                          setPreviewCustomization((prev) => ({
+                            ...prev,
+                            ballTubeStyleId: style.id,
+                          }));
+                          setPreviewStatusNote(
+                            unlocked ? null : `Locked · ${style.unlockLabel}`,
+                          );
+                        }}
+                        className={`text-left rounded-2xl p-3.5 sm:p-4 border flex items-center gap-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 min-w-0 ${
+                          selected
+                            ? 'bg-purple-500/18 border-purple-300/55'
+                            : 'bg-white/5 border-white/10 hover:bg-white/8'
+                        } ${!unlocked ? 'opacity-85' : ''}`}
+                      >
+                        <div className="w-16 h-24 rounded-2xl bg-slate-950/80 border border-white/10 flex items-center justify-center shrink-0 pointer-events-none overflow-hidden p-1">
+                          <div className="scale-[0.72] origin-center -my-4">
+                            <BallTubeSvg
+                              tubeIndex={0}
+                              balls={['violet', 'magenta', 'teal']}
+                              capacity={4}
+                              compact
+                              tubeStyleId={style.id}
+                              ballSkinId={
+                                previewCustomization.ballSkinId ?? DEFAULT_BALL_SKIN_ID
+                              }
+                              showColorSymbols={profile.settings.colorblindLabels}
+                              reducedMotion
+                            />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-sm text-white truncate">
+                              {style.name}
+                            </span>
+                            <span className="text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                              {!unlocked ? (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  <Lock className="w-3 h-3" />
+                                  <span>Locked</span>
+                                </span>
+                              ) : equipped ? (
+                                <span className="text-emerald-300">Equipped</span>
+                              ) : selected ? (
+                                <span className="text-purple-200">Preview</span>
+                              ) : (
+                                <span className="text-slate-300">Unlocked</span>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/80 leading-snug">
+                            {unlocked ? style.description : style.unlockLabel}
+                          </p>
+                          {!unlocked && (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                                <span>Progress</span>
+                                <span>
+                                  {progress.current}/{progress.target}
+                                </span>
+                              </div>
+                              <div
+                                role="progressbar"
+                                aria-label={`${style.name} unlock progress`}
+                                aria-valuemin={0}
+                                aria-valuemax={progress.target}
+                                aria-valuenow={progress.current}
+                                className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-purple-400/80 transition-[width] duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Ball Skins */}
+            {customizeCategory === 'ball_skin' && (
+              <div className="space-y-3" data-testid="cosmetic-section-ball-skin">
+                <p className="text-xs text-slate-300/80 px-1">
+                  Switch surface sheen on every sphere. Decorative accents always sit beneath colorblind symbols.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {BALL_SKIN_DEFINITIONS.map((skin) => {
+                    const unlocked = unlockedSummary.unlockedBallSkinIds.includes(
+                      skin.id,
+                    );
+                    const progress = getCosmeticUnlockProgress(skin.unlockRule, profile);
+                    const pct = Math.round((progress.current / progress.target) * 100);
+                    const selected =
+                      (previewCustomization.ballSkinId ?? DEFAULT_BALL_SKIN_ID) ===
+                      skin.id;
+                    const equipped =
+                      (equippedCustomization.ballSkinId ?? DEFAULT_BALL_SKIN_ID) ===
+                      skin.id;
+                    return (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`cosmetic-ball-skin-${skin.id}`}
+                        onClick={() => {
+                          soundService.play('tap');
+                          setPreviewCustomization((prev) => ({
+                            ...prev,
+                            ballSkinId: skin.id,
+                          }));
+                          setPreviewStatusNote(
+                            unlocked ? null : `Locked · ${skin.unlockLabel}`,
+                          );
+                        }}
+                        className={`text-left rounded-2xl p-3.5 sm:p-4 border flex items-center gap-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-400 min-w-0 ${
+                          selected
+                            ? 'bg-fuchsia-500/18 border-fuchsia-300/55'
+                            : 'bg-white/5 border-white/10 hover:bg-white/8'
+                        } ${!unlocked ? 'opacity-85' : ''}`}
+                      >
+                        <div className="w-16 h-24 rounded-2xl bg-slate-950/80 border border-white/10 flex items-center justify-center shrink-0 pointer-events-none overflow-hidden p-1">
+                          <div className="scale-[0.72] origin-center -my-4">
+                            <BallTubeSvg
+                              tubeIndex={0}
+                              balls={['crimson', 'amber', 'emerald']}
+                              capacity={4}
+                              compact
+                              tubeStyleId={
+                                previewCustomization.ballTubeStyleId ??
+                                DEFAULT_BALL_TUBE_STYLE_ID
+                              }
+                              ballSkinId={skin.id}
+                              showColorSymbols={profile.settings.colorblindLabels}
+                              reducedMotion
+                            />
+                          </div>
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-sm text-white truncate">
+                              {skin.name}
+                            </span>
+                            <span className="text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                              {!unlocked ? (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  <Lock className="w-3 h-3" />
+                                  <span>Locked</span>
+                                </span>
+                              ) : equipped ? (
+                                <span className="text-emerald-300">Equipped</span>
+                              ) : selected ? (
+                                <span className="text-fuchsia-200">Preview</span>
+                              ) : (
+                                <span className="text-slate-300">Unlocked</span>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/80 leading-snug">
+                            {unlocked ? skin.description : skin.unlockLabel}
+                          </p>
+                          {!unlocked && (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                                <span>Progress</span>
+                                <span>
+                                  {progress.current}/{progress.target}
+                                </span>
+                              </div>
+                              <div
+                                role="progressbar"
+                                aria-label={`${skin.name} unlock progress`}
+                                aria-valuemin={0}
+                                aria-valuemax={progress.target}
+                                aria-valuenow={progress.current}
+                                className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-fuchsia-400/80 transition-[width] duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Gameplay Board Backdrops */}
+            {customizeCategory === 'gameplay_bg' && (
+              <div className="space-y-3" data-testid="cosmetic-section-gameplay-bg">
+                <p className="text-xs text-slate-300/80 px-1">
+                  Apply subtle high-contrast backdrops directly behind puzzle boards in every mode.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {GAMEPLAY_BACKGROUND_DEFINITIONS.map((bg) => {
+                    const unlocked =
+                      unlockedSummary.unlockedGameplayBackgroundIds.includes(bg.id);
+                    const progress = getCosmeticUnlockProgress(bg.unlockRule, profile);
+                    const pct = Math.round((progress.current / progress.target) * 100);
+                    const selected =
+                      (previewCustomization.gameplayBackgroundId ??
+                        DEFAULT_GAMEPLAY_BACKGROUND_ID) === bg.id;
+                    const equipped =
+                      (equippedCustomization.gameplayBackgroundId ??
+                        DEFAULT_GAMEPLAY_BACKGROUND_ID) === bg.id;
+                    return (
+                      <button
+                        key={bg.id}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`cosmetic-gameplay-bg-${bg.id}`}
+                        onClick={() => {
+                          soundService.play('tap');
+                          setPreviewCustomization((prev) => ({
+                            ...prev,
+                            gameplayBackgroundId: bg.id,
+                          }));
+                          setPreviewStatusNote(
+                            unlocked ? null : `Locked · ${bg.unlockLabel}`,
+                          );
+                        }}
+                        className={`text-left rounded-2xl p-3.5 sm:p-4 border flex items-center gap-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 min-w-0 ${
+                          selected
+                            ? 'bg-indigo-500/20 border-indigo-300/50'
+                            : 'bg-white/5 border-white/10 hover:bg-white/8'
+                        } ${!unlocked ? 'opacity-85' : ''}`}
+                      >
+                        <div
+                          className={`w-16 h-16 rounded-2xl border ${bg.borderAccentClass || 'border-white/12'} ${bg.previewClass} flex items-end justify-center gap-1.5 pb-2 shrink-0 overflow-hidden`}
+                          aria-hidden="true"
+                        >
+                          <span className="w-2.5 h-8 rounded-b-md rounded-t-sm border border-white/45 bg-sky-400/50" />
+                          <span className="w-2.5 h-10 rounded-b-md rounded-t-sm border border-white/45 bg-purple-400/55" />
+                          <span className="w-2.5 h-6 rounded-b-md rounded-t-sm border border-white/45 bg-emerald-400/50" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-display font-bold text-sm text-white truncate">
+                              {bg.name}
+                            </span>
+                            <span className="text-[11px] font-semibold shrink-0 whitespace-nowrap">
+                              {!unlocked ? (
+                                <span className="inline-flex items-center gap-1 text-slate-400">
+                                  <Lock className="w-3 h-3" />
+                                  <span>Locked</span>
+                                </span>
+                              ) : equipped ? (
+                                <span className="text-emerald-300">Equipped</span>
+                              ) : selected ? (
+                                <span className="text-indigo-200">Preview</span>
+                              ) : (
+                                <span className="text-slate-300">Unlocked</span>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300/80 leading-snug">
+                            {unlocked ? bg.description : bg.unlockLabel}
+                          </p>
+                          {!unlocked && (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="flex items-center justify-between text-[11px] font-mono-num text-slate-400">
+                                <span>Progress</span>
+                                <span>
+                                  {progress.current}/{progress.target}
+                                </span>
+                              </div>
+                              <div
+                                role="progressbar"
+                                aria-label={`${bg.name} unlock progress`}
+                                aria-valuemin={0}
+                                aria-valuemax={progress.target}
+                                aria-valuenow={progress.current}
+                                className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden"
+                              >
+                                <div
+                                  className="h-full rounded-full bg-indigo-400/80 transition-[width] duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </button>
                     );

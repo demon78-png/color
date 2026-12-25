@@ -1,5 +1,22 @@
 import type { PlayerProfile, ProfileCustomizationState } from '../types/profile';
+import {
+  BALL_SKIN_DEFINITIONS,
+  BALL_TUBE_STYLE_DEFINITIONS,
+  DEFAULT_BALL_SKIN_ID,
+  DEFAULT_BALL_TUBE_STYLE_ID,
+  DEFAULT_GAMEPLAY_BACKGROUND_ID,
+  DEFAULT_WATER_BOTTLE_STYLE_ID,
+  GAMEPLAY_BACKGROUND_DEFINITIONS,
+  getBallSkin,
+  getBallTubeStyle,
+  getGameplayBackground,
+  getWaterBottleStyle,
+  WATER_BOTTLE_STYLE_DEFINITIONS,
+  type GameplayCosmeticUnlockRule,
+} from './gameplayCosmetics';
 import { getPlayerLevelProgress } from './playerProgressionService';
+
+export * from './gameplayCosmetics';
 
 export const MAX_EQUIPPED_BADGES = 3;
 export const DISPLAY_NAME_MIN_LENGTH = 2;
@@ -75,21 +92,13 @@ export type CosmeticCategory =
   | 'background'
   | 'theme'
   | 'title'
-  | 'badge';
+  | 'badge'
+  | 'water_bottle'
+  | 'ball_tube'
+  | 'ball_skin'
+  | 'gameplay_bg';
 
-export type CosmeticUnlockRule =
-  | { type: 'starter' }
-  | { type: 'level'; minLevel: number }
-  | { type: 'total_levels'; count: number }
-  | { type: 'water_levels'; count: number }
-  | { type: 'ball_levels'; count: number }
-  | { type: 'total_stars'; count: number }
-  | { type: 'three_star_clears'; count: number }
-  | { type: 'perfect_levels'; count: number }
-  | { type: 'daily_completed'; count: number }
-  | { type: 'daily_best_streak'; count: number }
-  | { type: 'achievement_count'; count: number }
-  | { type: 'achievement'; achievementId: string };
+export type CosmeticUnlockRule = GameplayCosmeticUnlockRule;
 
 export interface CosmeticBaseItem {
   id: string;
@@ -599,6 +608,10 @@ export const DEFAULT_CUSTOMIZATION_STATE: ProfileCustomizationState = {
   themeId: 'indigo_prism',
   titleId: 'puzzle_explorer',
   equippedBadgeIds: [],
+  waterBottleStyleId: DEFAULT_WATER_BOTTLE_STYLE_ID,
+  ballTubeStyleId: DEFAULT_BALL_TUBE_STYLE_ID,
+  ballSkinId: DEFAULT_BALL_SKIN_ID,
+  gameplayBackgroundId: DEFAULT_GAMEPLAY_BACKGROUND_ID,
 };
 
 export function createInitialCustomizationState(): ProfileCustomizationState {
@@ -619,6 +632,13 @@ interface UnlockMetrics {
   dailyCompleted: number;
   dailyBestStreak: number;
   achievementUnlockedCount: number;
+  weeklyObjectivesCompleted: number;
+  weeklyCyclesCleared: number;
+  endlessWaterBestStreak: number;
+  endlessBallBestStreak: number;
+  masteryBronze: number;
+  masterySilver: number;
+  masteryGold: number;
 }
 
 function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
@@ -662,6 +682,26 @@ function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
   const playerLevel = getPlayerLevelProgress(
     profile.xpProgression?.totalXp ?? 0,
   ).level;
+  const weeklyObjectivesCompleted = Math.max(
+    0,
+    profile.weeklyChallenges?.completedObjectivesTotal ?? 0,
+  );
+  const weeklyCyclesCleared = Math.max(
+    0,
+    profile.weeklyChallenges?.completedWeeksCount ?? 0,
+    profile.weeklyChallenges?.allClearBonusesClaimedTotal ?? 0,
+  );
+  const endlessWaterBestStreak = Math.max(
+    0,
+    profile.endless?.water?.bestStreak ?? 0,
+  );
+  const endlessBallBestStreak = Math.max(
+    0,
+    profile.endless?.ball?.bestStreak ?? 0,
+  );
+  const masteryBronze = Math.max(0, profile.levelMastery?.totalBronze ?? 0);
+  const masterySilver = Math.max(0, profile.levelMastery?.totalSilver ?? 0);
+  const masteryGold = Math.max(0, profile.levelMastery?.totalGold ?? 0);
 
   return {
     playerLevel,
@@ -674,6 +714,13 @@ function getProfileUnlockMetrics(profile: PlayerProfile): UnlockMetrics {
     dailyCompleted,
     dailyBestStreak,
     achievementUnlockedCount,
+    weeklyObjectivesCompleted,
+    weeklyCyclesCleared,
+    endlessWaterBestStreak,
+    endlessBallBestStreak,
+    masteryBronze,
+    masterySilver,
+    masteryGold,
   };
 }
 
@@ -707,6 +754,30 @@ export function isCosmeticRuleSatisfied(
       return metrics.achievementUnlockedCount >= rule.count;
     case 'achievement':
       return Boolean(profile.achievements?.[rule.achievementId]?.unlocked);
+    case 'weekly_objectives_completed':
+      return metrics.weeklyObjectivesCompleted >= rule.count;
+    case 'weekly_cycles_cleared':
+      return metrics.weeklyCyclesCleared >= rule.count;
+    case 'endless_best_streak': {
+      const value =
+        rule.mode === 'water'
+          ? metrics.endlessWaterBestStreak
+          : rule.mode === 'ball'
+            ? metrics.endlessBallBestStreak
+            : Math.max(metrics.endlessWaterBestStreak, metrics.endlessBallBestStreak);
+      return value >= rule.count;
+    }
+    case 'mastery_tiers': {
+      const value =
+        rule.tier === 'bronze'
+          ? metrics.masteryBronze
+          : rule.tier === 'silver'
+            ? metrics.masterySilver
+            : rule.tier === 'gold'
+              ? metrics.masteryGold
+              : metrics.masteryBronze + metrics.masterySilver + metrics.masteryGold;
+      return value >= rule.count;
+    }
   }
 }
 
@@ -758,6 +829,30 @@ export function getCosmeticUnlockProgress(
       const done = Boolean(profile.achievements?.[rule.achievementId]?.unlocked);
       return { current: done ? 1 : 0, target: 1, unlocked: done };
     }
+    case 'weekly_objectives_completed':
+      return clamp(metrics.weeklyObjectivesCompleted, rule.count);
+    case 'weekly_cycles_cleared':
+      return clamp(metrics.weeklyCyclesCleared, rule.count);
+    case 'endless_best_streak': {
+      const value =
+        rule.mode === 'water'
+          ? metrics.endlessWaterBestStreak
+          : rule.mode === 'ball'
+            ? metrics.endlessBallBestStreak
+            : Math.max(metrics.endlessWaterBestStreak, metrics.endlessBallBestStreak);
+      return clamp(value, rule.count);
+    }
+    case 'mastery_tiers': {
+      const value =
+        rule.tier === 'bronze'
+          ? metrics.masteryBronze
+          : rule.tier === 'silver'
+            ? metrics.masterySilver
+            : rule.tier === 'gold'
+              ? metrics.masteryGold
+              : metrics.masteryBronze + metrics.masterySilver + metrics.masteryGold;
+      return clamp(value, rule.count);
+    }
   }
 }
 
@@ -772,6 +867,10 @@ export function getUnlockedCosmeticsSummary(profile: PlayerProfile) {
   const unlockedThemeIds = THEME_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
   const unlockedTitleIds = TITLE_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
   const unlockedBadgeIds = DISPLAY_BADGE_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
+  const unlockedWaterBottleStyleIds = WATER_BOTTLE_STYLE_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
+  const unlockedBallTubeStyleIds = BALL_TUBE_STYLE_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
+  const unlockedBallSkinIds = BALL_SKIN_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
+  const unlockedGameplayBackgroundIds = GAMEPLAY_BACKGROUND_DEFINITIONS.filter(isUnlocked).map((i) => i.id);
 
   return {
     unlockedAvatarIds,
@@ -780,20 +879,32 @@ export function getUnlockedCosmeticsSummary(profile: PlayerProfile) {
     unlockedThemeIds,
     unlockedTitleIds,
     unlockedBadgeIds,
+    unlockedWaterBottleStyleIds,
+    unlockedBallTubeStyleIds,
+    unlockedBallSkinIds,
+    unlockedGameplayBackgroundIds,
     unlockedCount:
       unlockedAvatarIds.length +
       unlockedFrameIds.length +
       unlockedBackgroundIds.length +
       unlockedThemeIds.length +
       unlockedTitleIds.length +
-      unlockedBadgeIds.length,
+      unlockedBadgeIds.length +
+      unlockedWaterBottleStyleIds.length +
+      unlockedBallTubeStyleIds.length +
+      unlockedBallSkinIds.length +
+      unlockedGameplayBackgroundIds.length,
     totalCount:
       AVATAR_DEFINITIONS.length +
       FRAME_DEFINITIONS.length +
       BACKGROUND_DEFINITIONS.length +
       THEME_DEFINITIONS.length +
       TITLE_DEFINITIONS.length +
-      DISPLAY_BADGE_DEFINITIONS.length,
+      DISPLAY_BADGE_DEFINITIONS.length +
+      WATER_BOTTLE_STYLE_DEFINITIONS.length +
+      BALL_TUBE_STYLE_DEFINITIONS.length +
+      BALL_SKIN_DEFINITIONS.length +
+      GAMEPLAY_BACKGROUND_DEFINITIONS.length,
   };
 }
 
@@ -848,6 +959,31 @@ export function resolveCustomizationWithUnlocks(
       ).slice(0, MAX_EQUIPPED_BADGES)
     : [];
 
+  const waterBottleSet = new Set(unlocked.unlockedWaterBottleStyleIds);
+  const ballTubeSet = new Set(unlocked.unlockedBallTubeStyleIds);
+  const ballSkinSet = new Set(unlocked.unlockedBallSkinIds);
+  const gameplayBgSet = new Set(unlocked.unlockedGameplayBackgroundIds);
+
+  const waterBottleStyleId =
+    typeof raw.waterBottleStyleId === 'string' && waterBottleSet.has(raw.waterBottleStyleId)
+      ? raw.waterBottleStyleId
+      : DEFAULT_WATER_BOTTLE_STYLE_ID;
+
+  const ballTubeStyleId =
+    typeof raw.ballTubeStyleId === 'string' && ballTubeSet.has(raw.ballTubeStyleId)
+      ? raw.ballTubeStyleId
+      : DEFAULT_BALL_TUBE_STYLE_ID;
+
+  const ballSkinId =
+    typeof raw.ballSkinId === 'string' && ballSkinSet.has(raw.ballSkinId)
+      ? raw.ballSkinId
+      : DEFAULT_BALL_SKIN_ID;
+
+  const gameplayBackgroundId =
+    typeof raw.gameplayBackgroundId === 'string' && gameplayBgSet.has(raw.gameplayBackgroundId)
+      ? raw.gameplayBackgroundId
+      : DEFAULT_GAMEPLAY_BACKGROUND_ID;
+
   return {
     avatarId,
     frameId,
@@ -855,6 +991,10 @@ export function resolveCustomizationWithUnlocks(
     themeId,
     titleId,
     equippedBadgeIds,
+    waterBottleStyleId,
+    ballTubeStyleId,
+    ballSkinId,
+    gameplayBackgroundId,
   };
 }
 
@@ -869,6 +1009,10 @@ export function sanitizeRawCustomization(raw: unknown): ProfileCustomizationStat
   const validThemes = new Set(THEME_DEFINITIONS.map((i) => i.id));
   const validTitles = new Set(TITLE_DEFINITIONS.map((i) => i.id));
   const validBadges = new Set(DISPLAY_BADGE_DEFINITIONS.map((i) => i.id));
+  const validWaterBottles = new Set(WATER_BOTTLE_STYLE_DEFINITIONS.map((i) => i.id));
+  const validBallTubes = new Set(BALL_TUBE_STYLE_DEFINITIONS.map((i) => i.id));
+  const validBallSkins = new Set(BALL_SKIN_DEFINITIONS.map((i) => i.id));
+  const validGameplayBgs = new Set(GAMEPLAY_BACKGROUND_DEFINITIONS.map((i) => i.id));
 
   return {
     avatarId:
@@ -902,6 +1046,22 @@ export function sanitizeRawCustomization(raw: unknown): ProfileCustomizationStat
           ),
         ).slice(0, MAX_EQUIPPED_BADGES)
       : [],
+    waterBottleStyleId:
+      typeof rec.waterBottleStyleId === 'string' && validWaterBottles.has(rec.waterBottleStyleId)
+        ? rec.waterBottleStyleId
+        : DEFAULT_WATER_BOTTLE_STYLE_ID,
+    ballTubeStyleId:
+      typeof rec.ballTubeStyleId === 'string' && validBallTubes.has(rec.ballTubeStyleId)
+        ? rec.ballTubeStyleId
+        : DEFAULT_BALL_TUBE_STYLE_ID,
+    ballSkinId:
+      typeof rec.ballSkinId === 'string' && validBallSkins.has(rec.ballSkinId)
+        ? rec.ballSkinId
+        : DEFAULT_BALL_SKIN_ID,
+    gameplayBackgroundId:
+      typeof rec.gameplayBackgroundId === 'string' && validGameplayBgs.has(rec.gameplayBackgroundId)
+        ? rec.gameplayBackgroundId
+        : DEFAULT_GAMEPLAY_BACKGROUND_ID,
   };
 }
 
@@ -986,6 +1146,50 @@ export function applyCustomizationUpdate(
       };
     }
   }
+  if (
+    patch.waterBottleStyleId !== undefined &&
+    !unlocked.unlockedWaterBottleStyleIds.includes(patch.waterBottleStyleId)
+  ) {
+    return {
+      ok: false,
+      profile,
+      customization: current,
+      error: 'Selected water bottle appearance is still locked.',
+    };
+  }
+  if (
+    patch.ballTubeStyleId !== undefined &&
+    !unlocked.unlockedBallTubeStyleIds.includes(patch.ballTubeStyleId)
+  ) {
+    return {
+      ok: false,
+      profile,
+      customization: current,
+      error: 'Selected ball tube appearance is still locked.',
+    };
+  }
+  if (
+    patch.ballSkinId !== undefined &&
+    !unlocked.unlockedBallSkinIds.includes(patch.ballSkinId)
+  ) {
+    return {
+      ok: false,
+      profile,
+      customization: current,
+      error: 'Selected ball skin is still locked.',
+    };
+  }
+  if (
+    patch.gameplayBackgroundId !== undefined &&
+    !unlocked.unlockedGameplayBackgroundIds.includes(patch.gameplayBackgroundId)
+  ) {
+    return {
+      ok: false,
+      profile,
+      customization: current,
+      error: 'Selected board backdrop is still locked.',
+    };
+  }
 
   const nextCustomization = resolveCustomizationWithUnlocks(profile, {
     ...current,
@@ -1022,5 +1226,21 @@ export function getCosmeticLookups(customization?: ProfileCustomizationState) {
     .map((id) => DISPLAY_BADGE_DEFINITIONS.find((b) => b.id === id))
     .filter((b): b is DisplayBadgeItem => Boolean(b));
 
-  return { avatar, frame, background, theme, title, badges };
+  const waterBottleStyle = getWaterBottleStyle(safe.waterBottleStyleId);
+  const ballTubeStyle = getBallTubeStyle(safe.ballTubeStyleId);
+  const ballSkin = getBallSkin(safe.ballSkinId);
+  const gameplayBackground = getGameplayBackground(safe.gameplayBackgroundId);
+
+  return {
+    avatar,
+    frame,
+    background,
+    theme,
+    title,
+    badges,
+    waterBottleStyle,
+    ballTubeStyle,
+    ballSkin,
+    gameplayBackground,
+  };
 }
